@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Figure guide — Learning Footprints</title>
+  <link rel="icon" href="../assets/icon.png">
+  <link rel="stylesheet" href="./story.css">
+  <style>
+    main{width:min(91%,735px);margin:52px auto 90px}h1{font-size:72px}h2{font-size:38px}
+    code{overflow-wrap:anywhere}p{margin:1em 0}.files{font:550 15px/1.8 var(--sans)}
+    .files a{display:inline-block;margin-right:14px}
+  </style>
+</head>
+<body>
+  <header class="mast"><div class="mast-inner">
+    <a href="../" class="logo">← Learning Footprints</a>
+    <a class="go" href="../explorer.html">Unit explorer ↗</a>
+  </div></header>
+  <main>
+    <div class="over">Methods &amp; data</div>
+    <h1>Figure guide</h1>
+    <p>The figures use precomputed measurements. Download the small JSON files below to inspect the numbers or make your own plots. The <a href="https://github.com/chenjianhuii/LearningFootprints/blob/main/tools/build_article.py">export script</a> documents the calculations and names the full experimental archives required to regenerate them. Those archives and model weights are separate from the site.</p>
+    <p>Throughout the article, a position ID identifies one occurrence in one response. The same vocabulary token can have many position IDs. Changes are in natural log units unless the figure converts them to probabilities or scales them by 1,000.</p>
+
+    <h2><a href="../#opening">One training token</a></h2>
+    <p>The three sources are <a href="../explorer.html#tokens/scan/99570">a space</a>, <a href="../explorer.html#tokens/scan/98139">a digit</a> and <a href="../explorer.html#tokens/scan/99092">a comment marker</a>. These are illustrative selections in the seven-domain Qwen test split. Each received a separate SGD step at the same initial weights. Each row covers 43,154 probe positions in the order of the <a href="../data/probe-index.json">probe index</a>. Multiply each integer in <code>effects</code> by <code>scale</code> to recover its approximate log-odds change.</p>
+    <p>The opening illustration divides a row into 50 contiguous blocks. Within each block it samples ranks from the 1st through the 171st largest rise and fall, clipping opposite signs at zero. It smooths and horizontally offsets the lines and raises normalized magnitudes to the power 0.42 for visibility. Heights are scaled separately for each source. The probability readouts use the original unrounded scores.</p>
+    <p class="files"><a href="99570.json" download>Space ↓</a> <a href="98139.json" download>Digit ↓</a> <a href="99092.json" download>Comment ↓</a></p>
+
+    <h2><a href="../#trace">The prediction trace</a></h2>
+    <p>The <a href="../#walkthrough">spreadsheet</a> shows the largest rise and fall in each of the observed and held-out sections of row 99570. The references displayed are the three largest terms at both hidden positions. Only the final row’s hidden cells are withheld. The fitted weights apply to centered reference values. Rounding and omitted rows mean that the three displayed products alone do not sum to the prediction.</p>
+    <p>In <code>examples</code>, each source and probe excerpt begins with position ID, left context, exact token and right context. The probe records then give baseline log-odds, total change, representation change and readout change. The first four probes have the largest increases and the next four the largest decreases. A trace point contains position ID, token, measured change and prediction. The two scores use the entire held-out row.</p>
+    <p><code>recipes</code> follows the source and trace order. Each entry stores the target ID, reference mean, three largest terms by magnitude, and the sum of the other 997. Each large term gives a reference ID, its weight and its centered target effect. To recover the prediction, multiply each weight by its effect, sum the products and add the remainder and the mean. The script checks all 180 sums against the original matrix products.</p>
+    <p class="files"><a href="walkthrough.json" download>Spreadsheet ↓</a> <a href="examples.json" download>Examples ↓</a> <a href="recipes.json" download>Prediction terms ↓</a></p>
+
+    <h2><a href="../#fig1">1. Four models</a> &amp; <a href="../#fig3">3. Training stages</a></h2>
+    <p>Use <code>within[component/probe_domain/source_domain]</code> in model order. Components are <code>total</code>, <code>rep</code> and <code>error</code> (fixed-feature readout). Each triple gives the median source cosine, pooled relative L2 and fractional reduction in squared error over the reference mean. Source domains have 143 test spans each except code, with 142. Math, code, text and instruction targets number 1,024, 708, 512 and 455 respectively.</p>
+    <p>The first four entries are the four models in Figure 1. The last four follow OLMo 3 7B from base to Think-SFT steps 1,000, 30,000 and 45,000. <code>transfer</code> uses the base predictor on the three later checkpoints. <code>overlap</code> compares the centered right singular subspaces across all 2,000 updates at a given rank. It measures shared geometry, separately from the held-out prediction test.</p>
+    <p class="files"><a href="comparison.json" download>Model and stage scores ↓</a></p>
+
+    <h2><a href="../#fig2">2. Two measurement budgets</a></h2>
+    <p>This offline sweep uses the archived finite-step Qwen mixed-source total log-odds matrix. The three seeds are 5092026, 5092027 and 5092028. Each draw independently permutes the 1,000 references and the 32,770 available input positions. We take prefixes of those permutations, refit the predictor with reference-only statistics, and score the same 1,000 held-out updates and 10,384 math targets. The figure shows the median across draws. Each trial lists seed, references, observations and the three metrics above.</p>
+    <p>The mixed library has 250 references each from instruction, text, code and math, with the math share divided across four sources. The separate target expansion uses the historical equal-length loss-change panel. Its normalization and centering statistics use every training row in each fold. <code>expansion</code> in the comparison file stores target count, mean of four within-fold median cosines, and mean of four pooled relative errors.</p>
+    <p class="files"><a href="budgets.json" download>Budget trials ↓</a> <a href="comparison.json" download>Target expansion ↓</a></p>
+
+    <h2><a href="../#fig4">4. Rank</a> &amp; <a href="../#fig5">5. Repeatability</a></h2>
+    <p>In <code>comparison.cover</code>, look up component, update convention and decomposition. Ranks start at 8 and double through 64 for ICA and Varimax and through 256 for PCA. Each value is a fraction of centered held-out variance on the 1,000-source Qwen math test.</p>
+    <p>The repeatability test uses the separate 256-unit discovery dictionary. Each point records unit ID, minimum absolute matched cosine, correlation of the two half-fit coefficients, assignment consistency, predictor correlation, sign agreement and two Boolean selections. <code>cover</code> lists counts and centered variance fractions for all units, repeating units and repeating units with predictable coefficients. The last two use the same validation thresholds as described beneath Figure 5. Test coverage is a joint projection onto the selected span using a QR factorization. The two half fits share a predictor whose 1,008 references come equally from their two problem sets. <code>fixed</code> gives a separate score for keeping the original coefficients of the selected units and zeroing the others. It is one minus the residual sum of squares divided by the centered test sum of squares. The full dictionary agrees under both calculations.</p>
+    <p>The repeatability sensitivity file records three pairs of initialization seeds for each of three reference choices. The 1,008-reference fit and the smaller 504-reference fit each share one predictor across both halves. The separate fits use a distinct set of 504 references per half. We match to the original full dictionary in every case. The file also gives projection coverage for 500 uniform random subsets of 96 units (seed 404).</p>
+    <p class="files"><a href="comparison.json" download>Rank sweep ↓</a> <a href="stability.json" download>Unit matches ↓</a> <a href="repeatability.json" download>Sensitivity checks ↓</a></p>
+
+    <h2><a href="../#fig6">6. Domains</a> &amp; <a href="../#fig7">7. Case studies</a></h2>
+    <p><code>scan.rms</code> indexes natural activation, equal-length activation and first-order decoder response, then the seven domains in the comparison file, then the units in order. <code>cases</code> holds signed excerpts for six units. The <code>median</code> array follows the same order and gives the median absolute value. Both activation conventions are first-order projections. Natural SGD uses no intercept. Equal length scales by the inverse gradient norm and adds the discovery centering offset. We check each displayed rank against the original scores. In the <a href="../#rotation">rotation example</a>, we apply the same 2D orthogonal transform to the coefficient pair and each pair of decoder scores for 004 and 006. Their dot product stays fixed. For the <a href="../#mix">composition</a> example, take a row from <code>coefficients</code> and a row from <code>effects</code> and multiply matching entries. Each product is one unit’s signed contribution. These are first-order representation estimates on scanned positions, distinct from the measured total effects in the opening.</p>
+    <p class="files"><a href="scan.json" download>Scan ↓</a> <a href="composition.json" download>Coefficients and effects ↓</a> <a href="../data/interpretations.json" download>All hypotheses ↓</a></p>
+
+    <h2><a href="../#fig8">8. Dictionary transfer</a></h2>
+    <p>Keys identify the scoring target, dictionary domain and held-out source domain. Each entry gives the uncentered fraction of effect energy recovered, test position count and two bounds of a 95% bootstrap interval over source problems. <code>natural_jvp</code> uses the directional derivative at natural SGD magnitude. <code>actual_sgd_measured</code> uses finite steps on the available subset. The reconstruction remains first order in both views. The all-source comparison uses 700 sources. The finite target comparison uses the 509 also measured with finite SGD steps.</p>
+    <p class="files"><a href="reconstruction.json" download>Transfer cells ↓</a></p>
+
+    <h2><a href="../#fig9">9. Training</a> &amp; <a href="../#fig10">10. Specificity</a></h2>
+    <p><code>tracks</code> uses unit ID, learning-rate multiplier, evaluation group and training arm. Arrays run from the initial checkpoint to step 20 and give mean score changes from step zero. Subtract the normal arm at the same step to reproduce the relative view. <code>probability</code> gives mean step-20 space probabilities for Unit 004. <code>prefixes</code> contains one illustrative example per group. Each group averages 16 prefixes, and the pooled numeric group combines three groups. We use every archived answer token, including four samples capped at 512 tokens in steps 2, 3, 9 and 13 of the Unit 006 experiment. The random control matches the intended norm of the added correction before FP32 rounding.</p>
+    <p class="files"><a href="training.json" download>Training trajectories ↓</a> <a href="../assets/learning_footprints_motion_v2.mp4" download>Video ↓</a></p>
+    <p><a href="../#top">Return to the article ↑</a></p>
+  </main>
+</body>
+</html>

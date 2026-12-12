@@ -90,7 +90,7 @@ function signed(value) {
 }
 
 function visibleToken(piece) {
-  return piece.trim() ? piece : piece.replaceAll(" ", "␠").replaceAll("\n", "↵")
+  return piece.trim() ? piece : piece.replaceAll(" ", "␣").replaceAll("\n", "↵")
     .replaceAll("\r", "↵").replaceAll("\t", "⇥") || "∅";
 }
 

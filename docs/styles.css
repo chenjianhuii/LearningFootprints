@@ -1,11 +1,12 @@
+@import url(./assets/symbols.css);
 @font-face{font-family:"DM Sans";src:url("./assets/dm-sans.woff2") format("woff2");font-weight:400 700;font-display:swap}
 @font-face{font-family:"Instrument Serif";src:url("./assets/instrument-serif.woff2") format("woff2");font-display:swap}
 @font-face{font-family:"Instrument Serif";src:url("./assets/instrument-serif-italic.woff2") format("woff2");font-style:italic;font-display:swap}
 :root{
   color-scheme:light;--paper:#f6f3ea;--white:#fdfbf6;--ink:#232722;--sub:#5e6359;--line:#dcdcd0;
   --accent:#9e4b2e;--positive:#973f21;--negative:#225d72;--pos-bg:#f9dfce;--neg-bg:#d8e9ee;
-  --dark:#25332e;--serif:"Instrument Serif",Georgia,serif;--sans:"DM Sans",system-ui,sans-serif;
-  --mono:ui-monospace,"SFMono-Regular",Consolas,monospace;
+  --dark:#25332e;--serif:"Instrument Serif",Georgia,serif;--sans:"DM Sans",Notation,system-ui,sans-serif;
+  --mono:Notation,ui-monospace,"SFMono-Regular",Consolas,monospace;
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:1.3rem}
@@ -147,3 +148,4 @@ mark.whitespace{font:.86em var(--mono);padding:.02rem .26rem;white-space:nowrap}
 @media(max-width:720px){.wrap{width:calc(100% - 2rem)}.masthead{grid-template-columns:1fr auto;gap:.65rem;min-height:60px}.topnav{gap:1rem}.header-meta{display:none}.hero{grid-template-columns:1fr;gap:1.35rem;padding:2rem 0}.facts{margin-top:1rem;gap:.7rem 1.2rem}.map{width:100%}.explorer-heading{align-items:start;flex-direction:column}.workspace{grid-template-columns:1fr}.side-content{position:static}#sidebar{border-radius:8px 8px 0 0;border-right:0;border-bottom:1px solid var(--line)}.axis-grid{grid-template-columns:repeat(12,minmax(0,1fr));max-height:104px}.side-note{display:none}.evidence-grid{gap:.65rem}.methods{grid-template-columns:1fr;gap:1rem}}
 @media(max-width:475px){.axis-grid{grid-template-columns:repeat(8,minmax(0,1fr))}.evidence-grid,.method-grid{grid-template-columns:1fr}.weights-grid{grid-template-columns:repeat(16,minmax(0,1fr))}.weight-row{grid-template-columns:42px minmax(42px,1fr) 78px}.panel{padding:.9rem}.axis-heading h3{font-size:2.4rem}.topnav{font-size:.82rem}.wordmark{font-size:1rem}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media(max-width:600px){.masthead{grid-template-columns:1fr;gap:8px;padding:10px 0}.topnav{gap:1.5rem}}

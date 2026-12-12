@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore the 256 ICA axes of a language model's learning effects, and see how they compose for individual training tokens.">
+  <meta name="theme-color" content="#f6f3ea">
+  <title>Learning Units — ICA256 Explorer</title>
+  <link rel="icon" href="./assets/icon.png" type="image/png">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#explorer">Skip to explorer</a>
+  <header class="topline">
+    <div class="wrap masthead">
+      <a class="wordmark" href="./" aria-label="Learning Footprints article"><span class="brand-mark" aria-hidden="true">✳</span> Learning Footprints</a>
+      <nav class="topnav" aria-label="Main navigation">
+        <a href="./">Article</a>
+        <a href="#explorer" data-nav="explorer">Explorer</a>
+        <a href="#method">Method</a>
+      </nav>
+      <span class="header-meta">ICA256 <span> / </span> RESEARCH DEMO</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="hero" aria-labelledby="site-title">
+      <div class="intro">
+        <p class="eyebrow"><span class="small-disc"></span> QWEN2.5-MATH-1.5B BASE</p>
+        <h1 id="site-title">Learning <em>Units</em></h1>
+        <p class="lede">A field guide to how language models learn. Explore 256 axes of learning effects, from the tokens that activate them to the predictions they change.</p>
+        <div class="facts">
+          <span><strong>256</strong> ICA axes</span>
+          <span><strong>7</strong> source domains</span>
+          <span><strong>53,260</strong> training tokens</span>
+        </div>
+      </div>
+      <figure class="map">
+        <div class="map-head"><span>AXIS MAP</span><span id="map-current">AXIS 004</span></div>
+        <canvas id="axis-map" width="540" height="242" aria-label="Two-dimensional PCA map of ICA activation signatures across the seven-domain scan. The selected axis is emphasized."></canvas>
+        <figcaption><span>Activation signatures · PCA</span><span><i></i> Selected axis</span></figcaption>
+      </figure>
+    </section>
+
+    <section class="explorer" id="explorer" aria-labelledby="explore-title">
+      <div class="explorer-heading">
+        <h2 id="explore-title">The explorer</h2>
+        <nav class="route-controls" aria-label="Explorer views">
+          <a href="#axes" id="nav-axes" class="route" aria-current="page">Axis explorer</a>
+          <a href="#tokens" id="nav-tokens" class="route">Token composition</a>
+        </nav>
+      </div>
+      <div class="workspace">
+        <aside id="sidebar" aria-label="Explorer controls"><p class="loading">Loading the axis index…</p></aside>
+        <section id="panel" class="panel" aria-label="Explorer results" aria-busy="true"><p class="loading">Loading research data…</p></section>
+      </div>
+    </section>
+
+    <section class="methods" id="method" aria-labelledby="method-title">
+      <div>
+        <p class="eyebrow">MEASUREMENT</p>
+        <h2 id="method-title">Reading the explorer</h2>
+      </div>
+      <div class="method-grid">
+        <article><h3>Activation</h3><p>The encoder reads a training update as signed strengths along the ICA axes. Both scan views are first-order estimates. Natural SGD keeps the original gradient magnitude. Equal-norm uses a common step length and the discovery centering offset.</p></article>
+        <article><h3>Axis effect</h3><p>A unit decoder direction produces a first-order change in the gold token’s representation log-odds. Positive values raise those log-odds. Negative values lower them.</p></article>
+        <article><h3>Token composition</h3><p>The explorer adds the 256 signed axis contributions. The training archive uses centered ICA coefficients and historical loadings over 43,154 probe positions. Seven-domain scan tokens use natural SGD coefficients and first-order decoder responses over 7,000 positions. Both views show reconstructed effects.</p></article>
+      </div>
+    </section>
+    <section class="methods" aria-labelledby="confidence-title">
+      <div><h2 id="confidence-title">Hypothesis confidence</h2></div>
+      <div class="method-grid">
+        <article><h3>High</h3><p>A specific pattern recurs across independent examples and multiple evidence views. Where available, a targeted intervention gives an additional check.</p></article>
+        <article><h3>Medium</h3><p>A pattern repeats, with meaningful overlap between evidence views or a clearly recurring decoder effect. Contexts outside that pattern remain plausible.</p></article>
+        <article><h3>Low</h3><p>The hypothesis describes a tentative common pattern across heterogeneous or sparse examples. These confidence labels are qualitative assessments.</p></article>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap foot">
+    <a class="wordmark" href="./"><span class="brand-mark" aria-hidden="true">✳</span> Learning Footprints</a>
+    <span>Interface references <a href="https://www.neuronpedia.org/">Neuronpedia</a> · <a href="https://transformer-circuits.pub/2024/scaling-monosemanticity/index.html">Transformer Circuits</a></span>
+  </footer>
+</body>
+</html>
