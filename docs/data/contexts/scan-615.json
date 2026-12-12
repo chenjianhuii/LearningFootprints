@@ -1,0 +1,1 @@
+{"key":"scan-615","prompt":"Question: Write a function to sort a list in a dictionary.\n\nPython:\n","pieces":["def"," sorted","_dict","(dict","1","):\r\n"," "," sorted","_dict"," ="," {","x",":"," sorted","(y",")"," for"," x",","," y"," in"," dict","1",".items","()","}\r\n"," "," return"," sorted","_dict"],"problem":"Write a function to sort a list in a dictionary."}

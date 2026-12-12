@@ -1,0 +1,1 @@
+{"key":"scan-664","prompt":"Question: Write a function to access dictionary key’s element by index.\n\nPython:\n","pieces":["def"," access","_key","(d","ition","ary",",key","):\r\n"," "," return"," list","(d","ition","ary",")[","key","]"],"problem":"Write a function to access dictionary key’s element by index."}

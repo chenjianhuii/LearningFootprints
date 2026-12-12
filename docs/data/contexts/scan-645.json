@@ -1,0 +1,1 @@
+{"key":"scan-645","prompt":"Question: Write a function to find the area of a trapezium.\n\nPython:\n","pieces":["def"," area","_tr","ape","z","ium","(base","1",",","base","2",",height","):\r\n"," area"," ="," ","0",".","5"," *"," (","base","1"," +"," base","2",")"," *"," height","\r\n"," return"," area"],"problem":"Write a function to find the area of a trapezium."}

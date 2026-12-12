@@ -1,0 +1,1 @@
+{"key":"scan-401","prompt":"Question: Create a regex pattern that matches email addresses.\n\nAnswer:\n","pieces":["^[","a","-zA","-Z","0","-","9","_.","+-","]+","@[","a","-zA","-Z","0","-","9","-","]+\\",".[","a","-zA","-Z","0","-","9","-.","]+$"],"problem":"Create a regex pattern that matches email addresses."}

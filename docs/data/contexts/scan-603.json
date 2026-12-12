@@ -1,0 +1,1 @@
+{"key":"scan-603","prompt":"Question: Write a function to convert the given tuples into set.\n\nPython:\n","pieces":["def"," tuple","_to","_set","(t","):\r\n"," "," s"," ="," set","(t",")\r\n"," "," return"," (","s",")"," "],"problem":"Write a function to convert the given tuples into set."}

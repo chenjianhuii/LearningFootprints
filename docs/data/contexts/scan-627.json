@@ -1,0 +1,1 @@
+{"key":"scan-627","prompt":"Question: Write a function to find the nth nonagonal number.\n\nPython:\n","pieces":["def"," is","_non","agonal","(n","):"," \r\n","\treturn"," int","(n"," *"," (","7"," *"," n"," -"," ","5",")"," /"," ","2",")"," "],"problem":"Write a function to find the nth nonagonal number."}

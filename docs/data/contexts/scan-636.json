@@ -1,0 +1,1 @@
+{"key":"scan-636","prompt":"Question: Write a python function to find the sum of an array.\n\nPython:\n","pieces":["def"," _","sum","(arr","):","  \r\n","   "," sum","=","0","\r\n","   "," for"," i"," in"," arr",":"," \r\n","       "," sum"," ="," sum"," +"," i","      \r\n","   "," return","(sum",")","  "],"problem":"Write a python function to find the sum of an array."}

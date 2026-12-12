@@ -1,0 +1,1 @@
+{"key":"scan-628","prompt":"Question: Write a function to sort a list of lists by length and value.\n\nPython:\n","pieces":["def"," sort","_sub","lists","(list","1","):\r\n","     "," list","1",".sort","()","  \r\n","     "," list","1",".sort","(key","=len",")\r\n","     "," return"," "," list","1"],"problem":"Write a function to sort a list of lists by length and value."}

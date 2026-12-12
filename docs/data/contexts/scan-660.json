@@ -1,0 +1,1 @@
+{"key":"scan-660","prompt":"Question: Write a function to caluclate perimeter of a parallelogram.\n\nPython:\n","pieces":["def"," paralle","log","ram","_per","imeter","(b",",h","):\r\n"," "," perimeter","=","2","*(","b","*h",")\r\n"," "," return"," perimeter"],"problem":"Write a function to caluclate perimeter of a parallelogram."}

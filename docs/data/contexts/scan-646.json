@@ -1,0 +1,1 @@
+{"key":"scan-646","prompt":"Question: Write a function to count number of lists in a given list of lists and square the count.\n\nPython:\n","pieces":["def"," count","_list","(input","_list","):"," \r\n","   "," return"," (","len","(input","_list","))","**","2"],"problem":"Write a function to count number of lists in a given list of lists and square the count."}

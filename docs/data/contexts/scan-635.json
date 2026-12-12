@@ -1,0 +1,1 @@
+{"key":"scan-635","prompt":"Question: Write a python function to convert a string to a list.\n\nPython:\n","pieces":["def"," Convert","(string","):"," \r\n","   "," li"," ="," list","(string",".split","(\""," \"))"," \r\n","   "," return"," li"," "],"problem":"Write a python function to convert a string to a list."}
