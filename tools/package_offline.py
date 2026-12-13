@@ -36,7 +36,7 @@ def bundle_article():
     # The entry module imports the figure renderers, which all use shared.js.
     parts = [LOADER]
     article = DOCS / "article"
-    for name in ["shared", "results", "geometry", "training", "units", "story"]:
+    for name in ["shared", "results", "geometry", "training", "units", "film", "story"]:
         text = (article / (name + ".js")).read_text()
         text = re.sub(
             r"""^import\s*\{[^}]+\}\s*from\s*["'][^'"]+['"]\s*$""", "", text, flags=re.MULTILINE
@@ -72,7 +72,7 @@ def build(dest):
     if dest.is_relative_to(DOCS):
         raise ValueError("Choose a directory outside the website.")
     for path in DOCS.rglob("*"):
-        if not path.is_file() or path.suffix == ".js":
+        if not path.is_file() or (path.suffix == ".js" and path.name != "katex.min.js"):
             continue
         file = dest / path.relative_to(DOCS)
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -103,7 +103,7 @@ def build(dest):
     (dest / "article/story.js").write_text(bundle_article())
     (dest / "app.js").write_text(bundle_explorer())
     (dest / "tools").mkdir(exist_ok=True)
-    for name in ["build_article.py", "check_repeatability.py"]:
+    for name in ["build_article.py", "check_repeatability.py", "compare_directions.py"]:
         copyfile(DOCS.parent / "tools" / name, dest / "tools" / name)
     copyfile(DOCS.parent / "LICENSE", dest / "LICENSE")
 

@@ -9,8 +9,8 @@ export const span = t => esc(t.replaceAll('\r', '').replaceAll('\n', '↵').repl
 export const direction = v => v >= 0 ? 'rise' : 'fall'
 export const parts = ['Total', 'Representation', 'Readout']
 export const keys = ['total', 'rep', 'error']
-export const domainNames = ['GSM samples', 'GSM answers', 'Hard samples', 'Hard answers', 'Instruction', 'Text', 'Code']
-export const longDomains = ['GSM8K samples', 'GSM8K references', 'Hard math samples', 'Hard math references', 'Instruction', 'Pretraining text', 'Code']
+export const domainNames = ['GSM samples', 'GSM answers', 'Hard samples', 'Hard answers', 'Instruction', 'Pretrain', 'Code']
+export const longDomains = ['GSM8K samples', 'GSM8K references', 'Hard math samples', 'Hard math references', 'Instruction', 'Pretrain', 'Code']
 export const colors = ['#bb5023', '#23699d', '#347661', '#77716b']
 export const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const files = new Map()
@@ -130,7 +130,7 @@ export function heatmap(node, {title, rows, columns, corner, values, selected, f
     const strength = lowBetter ? 1 - f : f
     const bg = [240, 244, 236].map((v, k) => Math.round(v + strength * ([20, 85, 74][k] - v)))
     const active = selected[0] === i && selected[1] === j
-    const name = [rows[i], columns[j].replaceAll('<br>', ' '), format(v)].join(', ')
+    const name = [rows[i], columns[j].replaceAll('<br>', ' ').replaceAll('<wbr>', ''), format(v)].join(', ')
     return '<td><button aria-label="' + name + '" aria-pressed="' + active +
       '" style="background:rgb(' + bg + ');color:' + (strength > .56 ? '#fff' : '#1a2923') +
       '" data-cell="' + i + ',' + j + '">' + format(v) + '</button></td>'

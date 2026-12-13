@@ -1,9 +1,9 @@
 import { $, axis, pct, esc, signed, legend, span, direction, load, tabs, select, lines,
          watchSize, biBar, colors } from './shared.js'
 
-const arms = ['amplify','normal','ablate','random']
-const armNames = ['Amplify','Ordinary','Subtract','Random']
-const palette = [colors[0], '#273b34', colors[1], '#978d79']
+export const arms = ['amplify','normal','ablate','random']
+export const armNames = ['Amplify','Ordinary','Subtract','Random']
+export const palette = [colors[0], '#273b34', colors[1], '#978d79']
 const rates = [1, 10, 30, 100]
 const labels = {
   '004_numeric_all':'All numeric',

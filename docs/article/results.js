@@ -13,7 +13,7 @@ const matrixBase = '<div class="tools"><div class="part-pick"></div><div class="
 function models(box, data) {
   const names = ['Qwen Math', 'OLMo 2', 'Gemma 2 IT', 'OLMo 3 Base']
   const sources = [...domainNames, 'All sources']
-  const probeNames = ['All targets', 'Math', 'Code', 'Text', 'Instruction']
+  const probeNames = ['All targets', 'Math', 'Code', 'Pretrain', 'Instruction']
   const probes = ['all', 'math', 'code', 'text', 'instruction']
   let part = 0, metric = 0, probe = 0, selected = [7, 0]
   box.innerHTML = matrixBase
@@ -117,34 +117,88 @@ export async function comparisons(box) {
 
 export async function ranks(box) {
   const {cover} = await load('comparison')
+  const values = cover['rep/natural_measured/pca']
   const ranks = [8,16,32,64,128,256]
-  let part = 1, protocol = 0, rank = 3
-  box.innerHTML = '<div class="tools"><div class="part-pick"></div><div class="protocol"></div></div>' +
-    '<div class="rank-summary"></div><div class="chart"></div>' +
-    '<div class="track"><label for="rank">Rank</label><input id="rank" type="range" min="0" max="5" value="3"><output></output></div>' +
-    '<div class="annotation" aria-live="polite"></div>'
+  let rank = 3
+  box.innerHTML = '<div class="rank-summary" aria-live="polite"></div><div class="chart"></div>' +
+    '<div class="track"><label for="rank">Rank</label><input id="rank" type="range" min="0" max="5" value="3"><output></output></div>'
   const chart = $('.chart', box), slider = $('input', box)
   function draw() {
-    const name = keys[part] + (protocol ? '/equal/' : '/natural_measured/')
-    const values = cover[name+'pca'], ica = cover[name+'ica']
     const value = values[rank]
-    $('.rank-summary', box).innerHTML = '<strong>' + pct(value) + '</strong> <span>of variation captured<br>' +
-      '<span class="small">' + pct(1-value) + ' left outside the span</span></span>'
-    lines(chart, {title:parts[part] + ' variance covered by rank', labels:ranks, series:[values],
-      ticks:[.5,.6,.7,.8,.9,1], format:x => pct(x,0), color:[colors[2]], cursor:rank,
+    $('.rank-summary', box).innerHTML = '<strong>' + pct(value,2) + '</strong> <span>of held-out variance captured<br>' +
+      '<span class="small">PCA · Representation · Fixed-rate SGD</span></span>'
+    lines(chart, {title:'Representation variance captured by PCA', labels:ranks, series:[values],
+      ticks:[.85,.88,.91,.94,.97,1], format:x => pct(x,0), color:[colors[2]], cursor:rank,
       onPick:i => { rank=i; draw() }})
     slider.value = rank
+    slider.setAttribute('aria-valuetext', ranks[rank] + ' directions')
     $('output', box).textContent = ranks[rank] + ' axes'
-    $('.annotation', box).innerHTML = 'PCA <b>' + pct(value,2) + '</b>' + (rank < 4 ?
-      ' · ICA <b>' + pct(ica[rank],2) + '</b> · Varimax <b>' + pct(cover[name+'varimax'][rank],2) +
-      '</b><div class="subtle">All three span the same space at this rank. The choice of axes changes what a single coordinate means.</div>' :
-      '<div class="subtle">The rotation comparison runs through rank 64. At ranks 128 and 256 this sweep measured PCA only.</div>')
   }
   slider.oninput = () => { rank = slider.valueAsNumber; draw() }
-  tabs($('.part-pick', box), 'Rank component', parts, part, i => { part = i; draw() })
-  tabs($('.protocol', box), 'Update size', ['Fixed-rate SGD', 'Equal length'], 0, i => { protocol = i; draw() })
   draw()
   watchSize(chart, draw)
+}
+
+export async function directions(box) {
+  const data = await load('directions')
+  const {ranks, thresholds} = data
+  const methods = ['pca', 'ica', 'varimax']
+  const labels = ['PCA', 'ICA', 'Varimax']
+  const palette = [colors[1], colors[0], colors[2]]
+  let rank = ranks.length - 1, cutoff = thresholds.indexOf(.95)
+  const plot = (id, name) => '<div class="' + id + '"><h4>' + name + '</h4>' +
+    '<div class="legend" aria-live="polite"></div><div class="chart"></div></div>'
+  const control = (id, name, n) => '<div class="track"><label for="' + id + '">' + name + '</label>' +
+    '<input type="range" id="' + id + '" min="0" max="' + (n-1) + '"><output for="' + id + '"></output></div>'
+  box.innerHTML = control('match-rank','Rank',ranks.length) +
+    '<div class="match-grid">' + plot('counts','Repeatable directions') +
+    plot('coverage','Held-out variance captured') + '</div>' +
+    '<div class="subtle">Both plots use the original cosine cutoff of 0.70.</div>' +
+    '<div class="sensitivity">' + plot('sweep','Repeatable directions at stricter cutoffs') +
+    control('match-cutoff','Minimum cosine',thresholds.length) + '</div>'
+
+  function position(id, index, text) {
+    const field = $('#' + id, box)
+    field.value = index
+    field.setAttribute('aria-valuetext', text)
+    $('output', field.parentElement).textContent = text
+  }
+  function drawPlot(selector, series, options, format = String) {
+    const node = $(selector, box)
+    const scores = labels.map((name, i) => name + ' <b>' + format(series[i][options.cursor]) + '</b>')
+    $('.legend', node).innerHTML = legend(scores, palette)
+    lines($('.chart', node), {series, color:palette, format:String, ...options})
+  }
+  function sensitivity() {
+    const series = methods.map(m => data.sweep[m][rank])
+    const peak = Math.max(...series.map(row => row[0]))
+    const step = [2, 4, 8, 12, 25, 50, 65].find(n => 4*n >= peak)
+    const name = 'Repeatable directions at rank ' + ranks[rank]
+    $('.sweep h4', box).textContent = name + ' by cosine cutoff'
+    drawPlot('.sweep', series, {
+      title:name + ' as the minimum matched cosine increases',
+      labels:thresholds.map((c,i) => i % 5 ? '' : c.toFixed(2)),
+      ticks:[0,step,2*step,3*step,4*step], cursor:cutoff, height:190,
+      onPick:i => { cutoff=i; sensitivity() }
+    })
+    position('match-cutoff',cutoff,thresholds[cutoff].toFixed(2))
+  }
+  function draw() {
+    const common = {labels:ranks, cursor:rank, height:240, onPick:i => { rank=i; draw() }}
+    drawPlot('.counts', methods.map(m => data[m]), {
+      ...common, title:'Number of repeatable directions by rank', ticks:[0,50,100,150,200]
+    })
+    drawPlot('.coverage', methods.map(m => data.coverage[m]), {
+      ...common, title:'Held-out variance captured by repeatable directions with refitted coefficients',
+      ticks:[.6,.7,.8,.9,1], format:x => pct(x,0)
+    }, x => pct(x,2))
+    position('match-rank',rank,String(ranks[rank]))
+    sensitivity()
+  }
+  $('#match-rank', box).oninput = e => { rank=e.target.valueAsNumber; draw() }
+  $('#match-cutoff', box).oninput = e => { cutoff=e.target.valueAsNumber; sensitivity() }
+  draw()
+  watchSize($('.counts .chart', box), draw)
 }
 
 export async function repeatability(box) {
@@ -202,33 +256,50 @@ export async function repeatability(box) {
 }
 
 export async function reconstruction(box) {
-  const [data, compare] = await Promise.all([load('reconstruction'),load('comparison')])
-  let truth = 0, selected = [7, 6]
-  const col = ['GSM<br>sample', 'GSM<br>ref.', 'Hard<br>sample', 'Hard<br>ref.', 'Instr.', 'Text', 'Code']
-  const sources = [...compare.domains, 'mixed']
-  const full = [...longDomains, 'Mixed']
+  const [{scores}, {domains}] = await Promise.all([load('reconstruction'), load('comparison')])
+  const banks = [...domains, 'mixed']
+  const names = [...longDomains, 'Mixed']
+  const rows = [...domainNames,'Mixed']
+  rows[4] = 'Instr.'
+  const columns = ['GSM<br>sample', 'GSM<br>ref.', 'Hard<br>sample', 'Hard<br>ref.', 'Instr.', 'Pre<wbr>train', 'Code']
+  let component = 0, target = 0, selected = [1, 1]
+  const targets = ['Finite SGD target','First-order target']
   box.innerHTML = matrixBase
-  $('.part-pick', box).innerHTML = '<h4>Test the dictionary</h4>'
-  $('.extra', box).innerHTML = '<span class="small">↓ Fit on &nbsp; → Reconstruct updates from</span>'
   $('.scale-key', box).innerHTML = shadeKey(false)
+  const mean = values => values.reduce((sum, value) => sum+value, 0) / values.length
   function draw() {
-    const mode = truth ? 'actual_sgd_measured' : 'natural_jvp'
-    const cells = sources.map(bank => compare.domains.map(target => data[[mode,bank,target].join('/')]))
+    const output = keys[component]
+    const mode = target ? 'natural_jvp' : 'actual_sgd_measured'
+    const matrix = fit => banks.map(bank => domains.map(domain =>
+      scores[[fit, output, mode, bank, domain].join('/')]))
+    const tables = [matrix('total'), matrix('rep')]
+    const cells = tables[component]
     const values = cells.map(row => row.map(x => x[0]))
+    const count = cells[0].reduce((n, cell) => n+cell[1], 0)
+    const means = tables.map(table => mean(table.flat().map(cell => cell[0])))
+    $('.extra', box).innerHTML = '<span class="small">Test domain → &nbsp; ' + count + ' positions</span>'
     heatmap($('.grid', box), {
-      title:'Held-out representation reconstruction', rows:[...domainNames,'Mixed'], columns:col,
-      corner:'Fit on', style:'dense', selected, summary:true, values, format:x => pct(x,0), domain:[.3,1],
+      title:parts[component] + ' reconstruction · ' + targets[target], rows, columns,
+      corner:'Fit on ↓', style:'dense', selected, summary:true, values, format:x => pct(x,0), domain:[.3,1],
       pick(i, j) {
         selected = [i,j]
         const [value,n,lo,hi] = cells[i][j]
-        const macro = values[i].reduce((s,x) => s+x,0) / 7
-        $('.annotation', box).innerHTML = '<b>' + full[i] + ' → ' + full[j] + ' &nbsp; ' + pct(value,2) + '</b>' +
-          ' · ' + n + ' test positions · 95% problem bootstrap interval ' + pct(lo) + '–' + pct(hi) +
-          '<div class="subtle">Mean across the seven columns for this dictionary · ' + pct(macro,2) + '</div>'
+        const paired = scores[[output,output,'matched_jvp',banks[i],domains[j]].join('/')]
+        const finite = scores[[output,output,'actual_sgd_measured',banks[i],domains[j]].join('/')]
+        $('.annotation', box).innerHTML = '<b>' + names[i] + ' → ' + names[j] + ' &nbsp; ' + pct(value,2) + '</b>' +
+          ' · ' + n + ' test positions · 95% interval ' + pct(lo,2) + '–' + pct(hi,2) +
+          '<div class="subtle">On the same ' + paired[1] + ' positions &nbsp; · &nbsp; First-order ' +
+          pct(paired[0],2) + ' &nbsp; · &nbsp; Finite SGD ' + pct(finite[0],2) + '</div>' +
+          '<div class="same-target"><strong>Both fits scored on ' +
+          (component ? 'representation changes' : 'the full footprint') + '</strong>' +
+          '<table><thead><tr><th>Fit</th><th>This cell</th><th>Row mean</th><th>All 56 cells</th></tr></thead><tbody>' +
+          tables.map((table,k) => '<tr><th scope="row">' + parts[k] + '</th><td>' + pct(table[i][j][0],2) +
+          '</td><td>' + pct(mean(table[i].map(c => c[0])),2) + '</td><td>' + pct(means[k],2) +
+          '</td></tr>').join('') + '</tbody></table></div>'
       }
     })
   }
-  tabs($('.options', box), 'Response used for scoring', ['First-order target','Finite SGD target'], truth,
-       i => { truth = i; draw() })
+  select($('.part-pick', box), 'Footprint', parts.slice(0,2), component, i => { component=i; draw() })
+  select($('.options', box), 'Scoring target', targets, target, i => { target=i; draw() })
   draw()
 }

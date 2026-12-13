@@ -67,6 +67,51 @@ def check_recipes(request, base):
             assert abs(total - prediction) < 1e-7, (probe, total, prediction)
 
 
+def check_opening(page, data):
+    loc = page.locator
+    expect(loc("#edited-title")).to_have_text("Unit 199")
+    expect(loc("#opening .edited mark")).to_have_text("how many")
+    expect(loc("#digits")).to_be_hidden()
+    loc("#steer-rate").press("Home")
+    expect(loc("#steer-rate")).to_have_attribute("aria-valuetext", "1×")
+    loc("#steer-sign").press("ArrowLeft")
+    expect(loc("#opening .edited .run-head span")).to_have_text("−1×")
+    loc("#opening .stops button").last.click()
+    expect(loc("#steer-sign")).to_have_value("1")
+    assert data["rates"] == [1, 5, 10, 50, 100]
+    for unit, tab, expected in [(199, 0, "how many"), (256, 1, "+"), (60, 2, "3"), (20, 2, "5")]:
+        loc("#behaviors button").nth(tab).click()
+        if tab == 2:
+            loc("#digits button").nth(int(unit == 20)).click()
+        example = data["examples"][str(unit)]
+        assert loc("#steer-prefix").text_content() == example["prefix"]
+        assert example["control"] != unit
+        for random in (False, True):
+            loc("#unit-choice button").nth(int(random)).click()
+            label = f"Random {example['control']:03d}" if random else f"Unit {unit:03d}"
+            expect(loc("#edited-title")).to_have_text(label)
+            for i, rate in enumerate(data["rates"]):
+                loc("#steer-rate").fill(str(i))
+                runs = example["runs"][str(rate)]
+                for j, sign in enumerate(("-", "+")):
+                    loc("#steer-sign").fill(str(j))
+                    key = ("random" if random else "") + sign
+                    pair = [runs["ordinary"], runs[key]]
+                    assert loc("#opening .run pre").all_text_contents() == [x["text"] for x in pair]
+                    assert loc("#opening .next-prob b").all_text_contents() == [
+                        f"{x['p']:.2%}" for x in pair
+                    ]
+                    assert loc("#opening .run pre").evaluate_all(
+                        """([l, r]) => l.getBoundingClientRect().right < r.getBoundingClientRect().left
+                        && [l, r].every(e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight)"""
+                    )
+            if not random:
+                expect(loc("#opening .edited mark")).to_have_text(expected)
+        check_layout(page)
+    loc("#behaviors button").first.click()
+    loc("#unit-choice button").first.click()
+
+
 def article(page, base):
     page.goto(base)
     loc = page.locator
@@ -76,20 +121,28 @@ def article(page, base):
         button.click()
         expect(button).to_have_attribute("aria-pressed", "true")
 
-    for i in range(1, 11):
+    for i in (1, 2, 3, 5, 7, 8, 9, 10):
         expect(loc(f"#fig{i} .viz button").first).to_be_attached()
     check_layout(page)
-    loc("#choose-token button").nth(1).click()
-    expect(loc("#sample mark")).to_have_text("1")
-    loc("#choose-token button").last.click()
-    expect(loc("#sample mark")).to_have_text("#")
-    loc("#score-units button").last.click()
-    expect(loc("#extremes")).not_to_contain_text("%")
-    loc("#choose-token button").first.click()
-    loc("#score-units button").first.click()
-    expect(loc("#extremes")).to_contain_text("85.32%")
-    loc("#replay").click()
+    check_opening(page, page.request.get(base + "article/opening.json").json())
 
+    expect(loc("#views svg")).to_have_count(2)
+    expect(loc(".findings li")).to_have_count(3)
+    expect(loc(".unit-link")).to_have_attribute("href", "./explorer.html")
+    if page.viewport_size["width"] > 1120:
+        loc(".basis").hover()
+    else:
+        loc(".basis").tap()
+    expect(loc("#basis-note")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(loc("#basis-note")).to_be_hidden()
+    assert loc(".rail nav a").evaluate_all(
+        "links => links.every(a => document.getElementById(a.hash.slice(1)))"
+    )
+    expect(loc(".rail nav ul ul a")).to_have_count(loc(".text h3").count())
+    loc("#contents summary").click()
+    loc('#contents a[href="#general"]').click()
+    expect(loc("#general")).to_be_in_viewport()
     loc("#contents summary").click()
     loc('#contents a[href="#predict"]').click()
     expect(page).to_have_url(base + "#predict")
@@ -109,9 +162,6 @@ def article(page, base):
         expect(loc("#trace .calculation a[href*='tokens/scan']")).to_have_count(3)
     loc("#trace .trace-tokens button[aria-pressed=true]").press("ArrowLeft")
     expect(loc("#trace .calculation")).to_contain_text("58268")
-    loc("#split-demo select").select_option(index=1)
-    expect(loc("#split-demo .subtle")).to_contain_text("−0.01507")
-
     expect(loc("#fig1 td button")).to_have_count(32)
     choose(1, "Relative error")
     choose(1, "Representation")
@@ -123,52 +173,102 @@ def article(page, base):
     expect(loc("#fig2 .annotation")).to_contain_text("32,770")
     loc("#extension summary").click()
     expect(loc("#extension table")).to_contain_text("100,000")
+    expect(loc("#fig3 .annotation")).to_contain_text("Frozen 0.024")
+    choose(3, "Readout")
+    expect(loc("#fig3 .annotation")).to_contain_text("Frozen 0.786")
+    choose(3, "Representation")
+    expect(loc("#fig3 .annotation")).to_contain_text("Frozen 0.015")
+    choose(3, "Total")
     loc("#which-stage").press("Home")
     expect(loc("#fig3 output")).to_have_text("Base")
     loc("#fig3 select").select_option(index=1)
     expect(loc("#fig3 .annotation")).to_contain_text("Relative error")
     loc("#rank").press("End")
     expect(loc("#fig4 output")).to_have_text("256 axes")
-    sums = loc("#rotation tbody tr").last.inner_text()
-    loc("#angle").press("Home")
-    expect(loc("#rotation output")).to_have_text("-90°")
-    loc("#rotation button").click()
-    expect(loc("#rotation output")).to_have_text("0°")
-    assert loc("#rotation tbody tr").last.inner_text() == sums
-    expect(loc("#retention strong")).to_have_text("94.00%")
-    loc("#retention button").last.click()
-    expect(loc("#retention strong")).to_have_text("32.01%")
+    expect(loc("#fig4 .rank-summary")).to_contain_text("96.73%")
+    expect(loc("#fig4 button")).to_have_count(0)
+    expect(loc("#directions polyline")).to_have_count(9)
+    expect(loc("#directions .counts .legend")).to_contain_text("Varimax 190")
+    loc("#match-rank").press("Home")
+    expect(loc("#directions .counts .legend")).to_contain_text("ICA 7")
+    loc("#match-rank").press("End")
+    expect(loc("#directions .counts .legend")).to_contain_text("ICA 96")
+    expect(loc("#directions .coverage .legend")).to_contain_text("ICA 94.00%")
+    expect(loc("#directions .coverage .legend")).to_contain_text("Varimax 82.17%")
+    expect(loc("#directions .sweep .legend")).to_contain_text("ICA 43")
+    loc("#match-cutoff").press("Home")
+    expect(loc("#directions .sweep .legend")).to_contain_text("Varimax 190")
+    loc("#match-cutoff").fill("28")
+    expect(loc("#directions .sweep .legend")).to_contain_text("ICA 24")
+    expect(loc("#directions .sweep .legend")).to_contain_text("Varimax 5")
+    expect(loc("#directions .counts .legend")).to_contain_text("ICA 96")
+    expect(loc("#fig5 .annotation")).to_contain_text("94.00%")
     choose(5, "All")
     expect(loc("#fig5 .annotation")).to_contain_text("98.18%")
     loc("#fig5 input").fill("75")
     loc("#fig5 input").press("Tab")
     expect(loc("#fig5 .unit-detail a")).to_have_attribute("href", "./explorer.html#axes/075")
-    choose(6, "Median magnitude")
-    expect(loc("#fig6 .annotation")).to_contain_text("Pretraining text")
-    loc("#fig6 select").select_option(index=255)
-    choose(6, "Equal length")
-    expect(loc("#fig6 .annotation")).to_contain_text("Unit 256")
+    expect(loc("#fig6 .confidence-bar span")).to_have_count(3)
+    expect(loc("#fig7 .mode button")).to_have_count(2)
     loc("#fig7 select").select_option(label="006")
-    choose(7, "Natural SGD")
+    choose(7, "Equal-norm activations")
+    first = loc("#fig7 .excerpts a").first.get_attribute("href")
+    choose(7, "Target influence")
+    assert loc("#fig7 .excerpts a").first.get_attribute("href") != first
     loc("#fig7 summary").click()
     expect(loc("#fig7 .label-box a")).to_contain_text("Unit 006")
     expect(loc("#fig7 .excerpts a")).to_have_count(8)
-    initial = loc("#mix .total").inner_text()
-    loc("#mix input").first.uncheck()
-    expect(loc("#mix .total")).not_to_have_text(initial)
-    loc("#mix .reset").click()
-    expect(loc("#mix .total")).to_have_text(initial)
 
-    video = loc("video")
-    video.scroll_into_view_if_needed()
-    video.evaluate("(video) => video.play()")
-    page.wait_for_function("document.querySelector('video').currentTime > 0.1")
-    assert video.evaluate(
-        "(video) => { video.pause(); return video.duration === 16 && video.videoWidth > 0 }"
-    )
+    expect(loc(".derivation")).to_have_count(5)
+    expect(loc(".derivation[open]")).to_have_count(0)
+    for step in loc(".derivation").all():
+        step.locator("summary").click()
+        expect(step.locator(".katex")).to_have_count(step.locator(".math-line,.math-inline").count())
+        page.evaluate("document.fonts.ready")
+        assert step.evaluate(
+            "s => [...s.querySelectorAll('p,.math-line')].every(e => e.scrollWidth <= e.clientWidth + 1)"
+        )
+        step.locator("summary").click()
+    expect(loc("#film video")).to_have_count(0)
+    expect(loc("#film .circuit")).to_be_visible()
+    expect(loc("#film .unit-effects")).to_be_visible()
+    loc("#film .chapters button").last.click()
+    expect(loc("#film .effect-plot polyline")).to_have_count(4)
+    expect(loc("#film .effect-plot")).to_be_visible()
+    expect(loc("#film .unit-effects")).to_be_hidden()
+    expect(loc("#film .lesson-math")).to_contain_text("λ")
+    loc("#film .lesson-replay").click()
+    page.wait_for_function("Number(document.querySelector('#film input').value) > 0.1")
+    expect(loc("#film .lesson-play")).to_have_text("Pause")
+    loc("#film .lesson-play").click()
+    loc("#film input").fill("13")
+    expect(loc("#film output")).to_have_text("0:13 / 0:16")
+    loc("#film .chapters button").first.click()
+    expect(loc("#film .unit-effects")).to_be_visible()
+    expect(loc("#film .lesson-play")).to_have_text("Play")
+    check_layout(page)
+
     expect(loc("#fig8 td button")).to_have_count(56)
-    choose(8, "Finite SGD target")
-    expect(loc("#fig8 .annotation")).to_contain_text("73 test positions")
+    expect(loc("#fig8 select")).to_have_count(2)
+    expect(loc("#fig8 .same-target")).to_contain_text("78.93%")
+    expect(loc("#fig8 .same-target")).to_contain_text("63.23%")
+    for component, target, value, size in (
+        ("Total", "Finite SGD target", "98.96%", 74),
+        ("Total", "First-order target", "98.92%", 100),
+        ("Representation", "First-order target", "99.33%", 100),
+        ("Representation", "Finite SGD target", "99.18%", 74),
+    ):
+        loc("#fig8 .part-pick select").select_option(label=component)
+        loc("#fig8 .options select").select_option(label=target)
+        expect(loc("#fig8 .annotation b").first).to_contain_text(value)
+        expect(loc("#fig8 .annotation")).to_contain_text(f"{size} test positions")
+        expect(loc("#fig8 .grid")).to_contain_text("Pretrain")
+    loc('#fig8 [data-cell="5,6"]').click()
+    expect(loc("#fig8 .annotation b").first).to_contain_text("30.29%")
+    check_layout(page)
+    expect(loc("#intervene")).to_have_text("Steering the training process")
+    expect(loc("#intervene + p + p + .formula + #fig9")).to_have_count(1)
+    expect(loc("#intervene + p + p")).to_contain_text("20 SGD steps")
     loc("#fig9 .rates select").select_option(label="100×")
     expect(loc("#fig9 .annotation")).to_contain_text("+79.072")
     loc("#fig9 .action").click()
@@ -183,6 +283,19 @@ def article(page, base):
     choose(10, "Subtract")
     loc("#fig10 .score-bars button").first.click()
     expect(loc("#fig10 .example-prefix")).to_contain_text("Math comments")
+    check_layout(page)
+
+    expect(loc("#write + #related-work + #limits")).to_have_count(1)
+    expect(loc("#takeaways, #reading-list, .explore-end")).to_have_count(0)
+    expect(loc("#related-work h3")).to_have_count(3)
+    papers = loc('#related-work a[href^="https://"][title]')
+    assert len(set(papers.evaluate_all("links => links.map(a => a.href)"))) == 21
+    for fragment in ("related-work", "development", "interactions", "shared-effects"):
+        loc("#contents summary").click()
+        loc(f'#contents a[href="#{fragment}"]').click()
+        expect(loc("#" + fragment)).to_be_in_viewport()
+    loc('#shared-effects ~ p a[href="#fig9"]').click()
+    expect(loc("#fig9")).to_be_in_viewport()
     check_layout(page)
 
     loc("#fig7 .excerpts a").first.click()

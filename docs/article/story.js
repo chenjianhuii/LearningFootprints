@@ -1,10 +1,14 @@
-import { rotation, retention, walkthrough } from "./geometry.js"
-import { $, $$, esc, signed, span, pct, tabs, load, select, lines, legend, watchSize, reduceMotion } from './shared.js'
-import { comparisons, ranks, repeatability, reconstruction } from './results.js'
-import { domains, cases, mixer } from './units.js'
+import { film } from './film.js'
+import { walkthrough } from "./geometry.js"
+import { $, $$, esc, signed, span, pct, tabs, load, lines, legend, watchSize, axis } from './shared.js'
+import { comparisons, ranks, directions, repeatability, reconstruction } from './results.js'
+import { cases } from './units.js'
 import { training, specificity } from './training.js'
 
 const menu = $('#contents')
+const rail = $('.rail')
+$('nav', rail).append($('.menu ul', menu).cloneNode(true))
+let currentLink
 const sections = $$('.rail nav a').map(link => [link, $(link.hash)])
 document.addEventListener('click', event => {
   if (!event.target.closest('#contents summary')) menu.open = false
@@ -16,128 +20,135 @@ function reading() {
   const height = document.documentElement.scrollHeight - innerHeight
   $('#progress').style.transform = 'scaleX(' + Math.min(1, scrollY / Math.max(1, height)) + ')'
   const current = scrollY >= height-2 ? sections.at(-1) :
-    sections.filter(([, section]) => section.getBoundingClientRect().top < innerHeight * .34).at(-1)
-  sections.forEach(([link]) => {
-    if (current?.[0] === link) link.setAttribute('aria-current', 'location')
-    else link.removeAttribute('aria-current')
-  })
+    sections.filter(([, section]) => section.getBoundingClientRect().top < 145).at(-1)
+  const link = current?.[0]
+  if (link === currentLink) return
+  currentLink?.removeAttribute('aria-current')
+  currentLink = link
+  if (!link) return
+  link.setAttribute('aria-current', 'location')
+  const bounds = rail.getBoundingClientRect()
+  const item = link.getBoundingClientRect()
+  if (item.top < bounds.top || item.bottom > bounds.bottom) {
+    rail.scrollTop += item.top - bounds.top - rail.clientHeight / 2
+  }
 }
 addEventListener('scroll', reading, {passive:true})
 new ResizeObserver(reading).observe(document.body)
 reading()
 
-const tokenNames = ['Space', 'Digit', '#']
-const probability = logOdds => 1 / (1 + Math.exp(-logOdds))
-const code = (left, mid, right) => esc(left) + '<mark>' + span(mid) + '</mark>' + esc(right)
-
-// Draw smoothed contours through order statistics of successive probe blocks.
-// Use a power scale and stagger contours slightly, so small changes remain visible.
-function landscape(canvas, values) {
-  const context = canvas.getContext('2d')
-  const rows = 34, cols = 50
-  const paths = []
-  for (let j=0; j<cols; j++) {
-    const range = values.slice(Math.floor(j*values.length/cols), Math.floor((j+1)*values.length/cols))
-    paths.push(range.sort((a,b) => a-b))
-  }
-  return progress => {
-    const w = canvas.clientWidth, h = canvas.clientHeight
-    const scale = Math.max(1, Math.min(devicePixelRatio, 2))
-    if (canvas.width !== Math.round(w * scale) || canvas.height !== Math.round(h * scale)) {
-      canvas.width = Math.round(w * scale)
-      canvas.height = Math.round(h * scale)
-    }
-    context.setTransform(scale, 0, 0, scale, 0, 0)
-    context.clearRect(0, 0, w, h)
-    for (const sign of [1,-1]) {
-      const ink = sign === 1 ? '196,75,15' : '25,100,150'
-      for (let r=0;r<rows;r++) {
-        const t = r/(rows-1)
-        const pts = []
-        for (let j=0; j<cols; j++) {
-          const x = j/(cols-1), a = paths[j]
-          const i = Math.floor(t**2 * 170)
-          const mag = Math.max(0, sign * (sign === 1 ? a.at(-1-i) : a[i])) / 32000
-          const y = mag**.42
-          const reveal = Math.min(1, Math.max(0, 2*progress - x))
-          const height = y * (1 - (1 - reveal)**3)
-          pts.push([w*(.145+.62*x+.085*t), h*(.5 - sign*.44*height)])
-        }
-        context.beginPath()
-        context.moveTo(w*.01,h*.5)
-        context.bezierCurveTo(w*.08,h*.5,w*.077,pts[0][1], ...pts[0])
-        for (let j = 1; j < cols; j++) {
-          const [x,y] = pts[j], [a,b] = pts[j-1]
-          context.quadraticCurveTo(a,b,(a+x)/2,(b+y)/2)
-        }
-        context.bezierCurveTo(pts.at(-1)[0]+w*.08,pts.at(-1)[1],w*.915,h*(.5 - sign*.215),w*.99,h*(.5 - sign*.215))
-        context.strokeStyle = 'rgba(' + ink + ',.62)'
-        context.lineWidth = w<440 ? .55 : 1
-        context.stroke()
-        if (progress > 0 && progress < 1 && r % 5 === 0) {
-          const [x,y] = pts[Math.floor(progress*(cols-1))]
-          context.beginPath()
-          context.fillStyle = 'rgb(' + ink + ')'
-          context.arc(x,y,2.25,0,2*Math.PI)
-          context.fill()
-        }
+// Keep the derivation in readable TeX in the article source. Typeset each
+// disclosure once, when opened, including direct links to an individual step.
+function prepareDerivations() {
+  for (const step of $$('.derivation')) {
+    function typeset() {
+      if (!step.open || !window.katex) return
+      for (const el of $$('.math-line, .math-inline', step)) {
+        katex.render(el.textContent, el, {displayMode: el.classList.contains('math-line')})
       }
-      context.beginPath()
-      context.arc(w*.99,h*(.5-sign*.215),3,0,2*Math.PI)
-      context.fillStyle='rgb('+ink+')'
-      context.fill()
+      step.removeEventListener('toggle', typeset)
     }
+    step.addEventListener('toggle', typeset)
+    if (location.hash === '#' + step.id) step.open = true
+    typeset()
   }
 }
-async function opening() {
-  const samples = await load('examples')
-  let selected = 0, request = 0, draw, metric = 0
-  const canvas = $('#landscape')
-  let frame
-  function play() {
-    cancelAnimationFrame(frame)
-    if (!draw) return
-    const start = performance.now()
-    function tick(time) {
-      const progress = reduceMotion.matches ? 1 : Math.min(1, Math.max(0, time-start) / 1300)
-      draw(progress)
-      if (progress < 1) frame = requestAnimationFrame(tick)
-    }
-    frame = requestAnimationFrame(tick)
+if (document.readyState === 'loading' || !window.katex) {
+  document.addEventListener('DOMContentLoaded', prepareDerivations, {once:true})
+} else prepareDerivations()
+
+function introduceFootprint() {
+  const diagram = $('#views')
+  const enter = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) return
+    enter.disconnect()
+    diagram.classList.add('playing')
+  }, {threshold: .25})
+  enter.observe(diagram)
+  $('#replay-views').onclick = () => {
+    diagram.classList.remove('playing')
+    void diagram.offsetWidth
+    diagram.classList.add('playing')
   }
-  async function show(i, animate = true) {
-    if (animate) selected = i
-    const version = animate ? ++request : request
-    const {source, probes} = samples[i]
-    const row = await load(String(source[0]))
-    if (version !== request) return
-    const excerpts = [
-      [['… j + k &=', '2 + (-3)'], ['3 1/4 =', '3 + 1/4'], ['3 + 1/4 =', '12 + 1)']],
-      [['…5*2=10>>', '0 hours'], ['10+5=', '5'], ['… (12 +', '1)/4']],
-      [['', ' (x - 4)^2 + …'], ['', ' Total after…'], ['', '3_mushrooms…']]
-    ][i]
-    $('#sample').innerHTML = code(excerpts[0][0], source[2], excerpts[0][1])
-    $$('#extremes > div').forEach((node, j) => {
-      const [, , token, , base, delta] = probes[j * 4]
-      $('code', node).innerHTML = code(excerpts[j+1][0], token, excerpts[j+1][1])
-      const precision = i === 2 ? 3 : 2
-      $('b', node).textContent = metric ?
-        signed(base, 4) + ' → ' + signed(base+delta, 4) :
-        pct(probability(base), precision) + ' → ' + pct(probability(base+delta), precision)
+
+  const basis = $('.basis'), note = $('#basis-note')
+  function explain(show) {
+    note.hidden = !show
+    basis.setAttribute('aria-expanded', show)
+    if (show) {
+      note.style.left = Math.min(basis.offsetLeft, basis.parentElement.clientWidth - note.offsetWidth) + 'px'
+      note.style.top = basis.offsetTop + basis.offsetHeight + 'px'
+    }
+  }
+  basis.onpointerenter = e => { if (e.pointerType === 'mouse') explain(true) }
+  basis.onpointerleave = e => { if (e.pointerType === 'mouse') explain(false) }
+  basis.onfocus = () => { if (basis.matches(':focus-visible')) explain(true) }
+  basis.onblur = () => explain(false)
+  basis.onclick = e => explain(e.pointerType === 'touch' ? note.hidden : true)
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') explain(false) })
+  document.addEventListener('pointerdown', e => { if (e.target !== basis) explain(false) })
+  window.addEventListener('resize', () => explain(false))
+}
+introduceFootprint()
+
+const tokenNames = ['Space', 'Digit', '#']
+const code = (left, mid, right) => esc(left) + '<mark>' + span(mid) + '</mark>' + esc(right)
+
+// Each entry is an actual greedy decode through EOS at the selected SGD rate.
+async function opening(box) {
+  const {rates, examples} = await load('opening')
+  const rate = $('#steer-rate', box), sign = $('#steer-sign', box)
+  const digits = $('#digits', box)
+  let behavior = 0, digit = 0, random = false
+
+  function slider(input, names) {
+    const stops = input.nextElementSibling
+    names.forEach((name, i) => {
+      const button = document.createElement('button')
+      button.textContent = name
+      button.onclick = () => { input.value = i; draw() }
+      stops.append(button)
     })
-    if (animate) {
-      draw = landscape(canvas, row.effects)
-      play()
+    input.oninput = draw
+    return () => {
+      const index = input.valueAsNumber
+      input.setAttribute('aria-valuetext', names[index])
+      $$('button', stops).forEach((button, i) => button.setAttribute('aria-pressed', i === index))
+      return index
     }
   }
-  tabs($('#choose-token'), 'Training token', tokenNames, selected, show)
-  tabs($('#score-units'), 'Prediction scores', ['Probability', 'Log-odds'], 0, i => {
-    metric = i
-    show(selected, false)
-  })
-  $('#replay').onclick = play
-  watchSize(canvas, () => draw?.(1))
-  await show(0)
+  const rateIndex = slider(rate, rates.map(n => n + '×'))
+  const signIndex = slider(sign, ['− Subtract', '+ Amplify'])
+
+  function renderRun(run, label, value, target, {text, p}) {
+    $('.run-head strong', run).textContent = label
+    $('.run-head span', run).textContent = value
+    const pre = $('pre', run)
+    // Emphasize the opening phrase while preserving whitespace and the entire response.
+    const [, space, lead] = text.match(/^(\s*)(how many\b|the total number of\b|\w+|\S)/)
+    const mark = document.createElement('mark')
+    mark.textContent = lead
+    pre.replaceChildren(space, mark, text.slice(space.length + lead.length))
+    $('.next-prob span', run).textContent = 'P(“' + target.trim() + '” next)'
+    $('.next-prob b', run).textContent = pct(p, 2)
+    run.style.setProperty('--prob', p*100 + '%')
+  }
+
+  function draw() {
+    digits.hidden = behavior !== 2
+    const unit = [199, 256, digit ? 20 : 60][behavior]
+    const {prefix, target, control, runs} = examples[unit]
+    const n = rates[rateIndex()], amplify = signIndex() === 1
+    const key = (random ? 'random' : '') + (amplify ? '+' : '-')
+    const name = (random ? 'Random ' : 'Unit ') + axis(random ? control : unit)
+    $('#steer-prefix', box).textContent = prefix
+    renderRun($('.baseline', box), 'Ordinary SGD', n + '×', target, runs[n].ordinary)
+    renderRun($('.edited', box), name, (amplify ? '+' : '−') + n + '×', target, runs[n][key])
+  }
+  tabs($('#behaviors', box), 'Example', ['“How many”', 'Plus sign', 'Digits'], 0, i => { behavior = i; draw() })
+  tabs(digits, 'Preferred digit', ['3', '5'], 0, i => { digit = i; draw() })
+  tabs($('#unit-choice', box), 'Unit to adjust', ['Target unit', 'Random unit'], 0, i => { random = i === 1; draw() })
+  draw()
 }
 
 async function trace() {
@@ -236,25 +247,9 @@ async function trace() {
   watchSize(chart, draw)
 }
 
-async function splitDemo() {
-  const {probes} = (await load('examples'))[0]
-  const box = $('#split-demo')
-  box.innerHTML = '<div class="row"><strong>One probe, three scores</strong><div></div></div>' +
-                  '<div class="stages"></div><div class="subtle"></div>'
-  function draw(i) {
-    const [, , , , base, delta, feature, head] = probes[i*4]
-    $('.stages', box).innerHTML = [base, base+head, base+delta].map((v, j) =>
-      '<div><span>' + ['Old model','New readout','New model'][j] + '</span><b>' + v.toFixed(5) + '</b></div>').join('→')
-    $('.subtle', box).textContent = 'Change in log-odds · Readout ' + signed(head, 5) +
-      ' and representation ' + signed(feature, 5) + ' give a total of ' + signed(delta, 5) + '.'
-  }
-  select($('.row div', box), 'Probe', ['␣ before 3', '␣( before 12'], 0, draw)
-  draw(0)
-}
-
 const figures = Object.entries({
-  opening, trace, rotation, retention, walkthrough, 'split-demo':splitDemo, fig1:comparisons, fig4:ranks, fig5:repeatability,
-  fig6:domains, fig7:cases, mix:mixer, fig8:reconstruction, fig9:training, fig10:specificity
+  opening, trace, walkthrough, film, fig1:comparisons, fig4:ranks, directions, fig5:repeatability,
+  fig7:cases, fig8:reconstruction, fig9:training, fig10:specificity
 }).map(([id,render]) => {
   const el = document.getElementById(id)
   return Promise.resolve().then(() => render($('.viz', el) || el)).catch(error => {

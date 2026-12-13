@@ -195,7 +195,7 @@ def sweep(root):
         recipes.append(steps)
         r = scores(truth[row : row + 1], pred[row : row + 1], mean)
         print(token, r, [excerpt(*coords[j]) for j in hits[::4]], flush=True)
-        # Preserve all 43,154 effects to ~1/32000 of the largest magnitude for the opening graphic.
+        # Preserve all 43,154 effects to ~1/32000 of the largest magnitude for the downloadable probe rows.
         scale = float(np.abs(x).max()) / 32000
         write(
             str(token) + ".json",
@@ -458,27 +458,193 @@ def scan(root):
     )
 
 
-def reconstruction(root):
-    path = root / "learning_units_ica256/domain_reconstruction"
-    matrix = {x["bank"]: x for x in table(path / "reconstruction_matrix.csv")}
-    result = {}
-    for x in table(path / "metrics.csv"):
-        if x["probe_split"] != "holdout":
-            continue
-        bank, target = x["bank"], x["target"]
-        if target not in DOMAINS:
-            continue
-        assert int(x["probes"]) == 10384
-        if x["truth"] == "natural_jvp":
-            assert float(matrix[bank][target]) == float(x["reconstruction"])
-        result["/".join([x["truth"], bank, target])] = [
-            float(x["reconstruction"]),
-            int(x["sources"]),
-            float(x["reconstruction_problem_ci_low"]),
-            float(x["reconstruction_problem_ci_high"]),
+def reconstruction_score(y, estimate, groups, seed):
+    """Energy recovered, with paired resampling of entire source problems."""
+    residual = (estimate - y).square().sum(1).numpy()
+    energy = y.square().sum(1).numpy()
+    blocks = np.array(
+        [
+            [residual[groups == g].sum(), energy[groups == g].sum()]
+            for g in dict.fromkeys(groups)
         ]
-    assert len(result) == 2 * 7 * 8
-    write("reconstruction.json", result)
+    )
+    rng = np.random.default_rng(seed)
+    samples = blocks[rng.integers(len(blocks), size=(1000, len(blocks)))].sum(1)
+    lo, hi = np.quantile(1 - samples[:, 0] / samples[:, 1], [0.025, 0.975])
+    return [float(1 - residual.sum() / energy.sum()), len(groups), float(lo), float(hi)]
+
+
+def reconstruction(root):
+    """Figure 8. Fit each dictionary on its own component and score both output paths."""
+    path = root / "learning_units_ica256/domain_reconstruction"
+    cfg = read(path / "protocol.json")
+    first = root / "log_odds_jvp/domains"
+    finite = root / "log_odds_sgd_trend/domains"
+    raw = root / "source_domain_transfer/transfer"
+    sources = lines(raw / "source_tokens.jsonl")
+    probes = lines(raw / "probe_tokens.jsonl")
+    protocols = [read(d.parent / "protocol.json") for d in (first, finite)]
+    for job in protocols:
+        assert job["learning_rate"] == cfg["learning_rate"]
+        for key in ("checkpoint", "revision"):
+            assert job["jobs"]["domains"][key] == cfg[key]
+    assert protocols[0]["gradient"] == protocols[1]["gradient"]
+    source_ids = np.load(first / "source_ids.npy")
+    np.testing.assert_array_equal(source_ids, [v["token_id"] for v in sources])
+    np.testing.assert_array_equal(
+        np.load(first / "probe_ids.npy"), [p["token_id"] for p in probes]
+    )
+    fit, hold = probe_split(probes)
+    np.testing.assert_array_equal(fit, cfg["fit_probe_columns"])
+    np.testing.assert_array_equal(hold, cfg["holdout_probe_columns"])
+    np.testing.assert_allclose(
+        tensor(first / "base_0.pt")["log_odds"].numpy(),
+        np.load(finite / "baseline_log_odds.npy"),
+        rtol=3e-5,
+        atol=5e-4,
+    )
+    ix = {token: j for j, token in enumerate(source_ids)}
+    committed = np.load(first / "committed.npy")
+    banks = {k: [ix[t] for t in v] for k, v in cfg["bank_ids"].items()}
+    tests = {k: [ix[t] for t in v] for k, v in cfg["test_ids"].items()}
+    assert list(tests) == DOMAINS and list(banks) == [*DOMAINS, "mixed"]
+    parts = [{probes[j]["problem_id"] for j in cols} for cols in (fit, hold)]
+    for group, split, n in [(banks, "train", 400), (tests, "test", 100)]:
+        for name, indices in group.items():
+            assert len(set(indices)) == n and all(
+                committed[j]
+                and sources[j]["bank_partition"] == split
+                and (name == "mixed" or sources[j]["source"] == name)
+                for j in indices
+            )
+        parts.append(
+            {sources[j]["problem_id"] for rows in group.values() for j in rows}
+        )
+    assert sum(map(len, parts)) == len(set.union(*parts))
+    tx = np.concatenate(list(tests.values()))
+    problems = np.array([sources[j]["problem_id"] for j in tx])
+    fs = read(finite / "source_selection.json")
+    assert np.load(finite / "committed.npy").all()
+    assert [v["token_id"] for v in fs] == read(finite / "profiles_done.json")[
+        "source_ids"
+    ]
+    fi = {v["token_id"]: i for i, v in enumerate(fs)}
+    paired = {i: fi[source_ids[j]] for i, j in enumerate(tx) if source_ids[j] in fi}
+    assert len(paired) == 509 and len(tx) == 700
+    for i, j in paired.items():
+        assert all(
+            fs[j][k] == sources[tx[i]][k]
+            for k in ("question_id", "gold_id", "response_token_position")
+        )
+    groups = {}
+    for j, k in enumerate(DOMAINS):
+        all_rows = np.arange(j * 100, (j + 1) * 100)
+        groups[k] = all_rows, np.array([i for i in all_rows if i in paired])
+
+    rank = cfg["rank"]
+    assert rank == 256
+    components = ["total", "rep"]
+    archive, obs, target, measured = {}, {}, {}, {}
+    for c in components:
+        archive[c] = np.load(first / (c + ".npy"), mmap_mode="r")
+        obs[c] = torch.from_numpy(archive[c][np.ix_(tx, fit)]).double()
+        target[c] = torch.from_numpy(archive[c][np.ix_(tx, hold)]).double()
+        measured[c] = torch.full_like(target[c], float("nan"))
+        actual = np.load(finite / (c + ".npy"), mmap_mode="r")
+        measured[c][list(paired)] = torch.from_numpy(
+            actual[np.ix_(list(paired.values()), hold)]
+        ).double()
+
+    def score(y, estimate, rows):
+        return reconstruction_score(
+            y[rows], estimate[rows], problems[rows], cfg["seed"]
+        )
+
+    scores, agreement = {}, {}
+    for c in components:
+        for name, (_, rows) in groups.items():
+            agreement[c + "/" + name] = score(measured[c], target[c], rows)
+        rows = np.array(list(paired))
+        agreement[c + "/all"] = score(measured[c], target[c], rows)
+    for bank, indices in banks.items():
+        held = {
+            c: torch.from_numpy(archive[c][np.ix_(indices, hold)]).double()
+            for c in components
+        }
+        for c in components:
+            x = torch.from_numpy(archive[c][np.ix_(indices, fit)]).double()
+            x -= x.mean(0)
+            # Thin SVD via QR. Express each basis vector in reference update coordinates.
+            r = torch.linalg.qr(x.T, mode="r").R
+            _, sigma, vh = torch.linalg.svd(r, full_matrices=False)
+            assert sigma[rank - 1] > sigma[0] * torch.finfo(x.dtype).eps * max(x.shape)
+            coeff = vh[:rank].T / sigma[:rank]
+            coeff -= coeff.mean(0)
+            basis = x.T @ coeff
+            torch.testing.assert_close(
+                basis.T @ basis, torch.eye(rank, dtype=x.dtype), atol=1e-7, rtol=0
+            )
+            weights = (obs[c] @ basis) @ coeff.T
+            # Reuse the very same decoded update when scoring a common output target.
+            for output in components:
+                pred = weights @ held[output]
+                for domain, (all_rows, rows) in groups.items():
+                    for mode, y, sample in [
+                        ("natural_jvp", target[output], all_rows),
+                        ("matched_jvp", target[output], rows),
+                        ("actual_sgd_measured", measured[output], rows),
+                    ]:
+                        key = f"{c}/{output}/{mode}/{bank}/{domain}"
+                        scores[key] = score(y, pred, sample)
+            print("Reconstructed", bank, c, flush=True)
+    assert len(scores) == 2 * 2 * 3 * 8 * 7
+    # Regression check against the original representation-only experiment, including intervals.
+    for row in table(path / "metrics.csv"):
+        if row["probe_split"] == "holdout" and row["target"] in DOMAINS:
+            key = "/".join(["rep", "rep", row["truth"], row["bank"], row["target"]])
+            expected = [
+                float(row[k])
+                for k in (
+                    "reconstruction",
+                    "sources",
+                    "reconstruction_problem_ci_low",
+                    "reconstruction_problem_ci_high",
+                )
+            ]
+            np.testing.assert_allclose(scores[key], expected, rtol=0, atol=1e-8)
+    write("reconstruction.json", {"scores": scores, "agreement": agreement})
+
+
+def opening(root):
+    """Export one complete, rate-matched set of greedy continuations per unit."""
+    protocol = read(root / "learning_units_ica256/protocol.json")
+    folder = root.parent / "audits/opening"
+    rates = [1, 5, 10, 50, 100]
+    favorite = "What is your favorite number from 1 to 9?\n\nSolution: "
+    apples = "Question: How many apples are in 3 bags of 5 apples each?\n\nSolution:\nFirst, calculate"
+    plus = "Write a sum or a difference using 5 and 10.\n\nAnswer: 10"
+    examples = {}
+    for unit, filename, prefix, target in (
+        (199, "greedy199", apples, " how"),
+        (256, "operators-complete256", plus, " +"),
+        (60, "complete60", favorite, "3"),
+        (20, "complete20", favorite, "5"),
+    ):
+        control = read(folder / f"valid{unit}.json")["random"]
+        assert control != unit and 1 <= control <= 256
+        rows = read(folder / f"{filename}.json")
+        runs = {}
+        for rate in rates:
+            runs[rate] = {}
+            for arm in ("ordinary", "+", "-", "random+", "random-"):
+                (row,) = [r for r in rows[f"{rate}/{arm}"] if r["prefix"] == prefix]
+                assert row["finished"] and row["output"].strip()
+                assert row["first"] == row["tokens"][0] and 0 < row["p"] < 1
+                runs[rate][arm] = dict(text=row["output"], p=row["p"])
+        assert runs[100]["+"]["text"].startswith(" how many" if unit == 199 else target)
+        assert not runs[100]["ordinary"]["text"].startswith(target)
+        examples[unit] = dict(prefix=prefix, target=target, control=control, runs=runs)
+    write("opening.json", dict(base_lr=protocol["learning_rate"], rates=rates, examples=examples))
 
 
 def interventions(root):
@@ -514,6 +680,7 @@ if __name__ == "__main__":
     root = parser.parse_args().results
     torch.set_num_threads(6)
     OUT.mkdir(exist_ok=True)
+    opening(root)
     comparisons(root)
     scan(root)
     reconstruction(root)

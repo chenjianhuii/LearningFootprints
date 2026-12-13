@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Learning in Language Models Is Interpretable — Learning Footprints</title>
-  <meta name="description" content="What does a language model learn from a single space? Follow one gradient update across 43,154 predictions, decompose it into learning units, and see what happens when we turn one up.">
+  <meta name="description" content="What does a language model learn from a single token? Adjust a learning unit and compare the words, symbols and digits the model generates after one training step.">
   <meta name="theme-color" content="#faf9f4">
   <script>
     // Preserve bookmarks to the original project homepage.
@@ -19,7 +19,9 @@
   <link rel="icon" href="./assets/icon.png" type="image/png">
   <link rel="preload" href="./assets/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="./assets/source-serif-regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./assets/katex/katex.min.css">
   <link rel="stylesheet" href="./article/story.css">
+  <script defer src="./assets/katex/katex.min.js"></script>
   <script type="module" src="./article/story.js"></script>
 </head>
 <body id="top">
@@ -32,14 +34,44 @@
       <details id="contents">
         <summary>Contents <span aria-hidden="true">⌄</span></summary>
         <div class="menu">
-          <a href="#footprint">A single space</a>
-          <a href="#predict">Predicting a footprint</a>
-          <a href="#units">Finding learning units</a>
-          <a href="#meaning">Reading a unit</a>
-          <a href="#write">Writing an update</a>
-          <a href="#intervene">Changing what gets learned</a>
-          <a href="#limits">What we can say</a>
-          <a href="#notes">Methods &amp; data</a>
+          <ul>
+            <li><a href="#footprint">Introduction</a>
+              <ul><li><a href="#summary">Summary</a></li></ul>
+            </li>
+            <li><a href="#predict">01 &nbsp; Predicting footprints</a>
+              <ul>
+                <li><a href="#blanks">Filling in the blanks</a></li>
+                <li><a href="#general">Models and domains</a></li>
+                <li><a href="#budget">How many probes?</a></li>
+                <li><a href="#stages">Does the predictor change across training?</a></li>
+              </ul>
+            </li>
+            <li><a href="#units">02 &nbsp; Finding learning units</a>
+              <ul>
+                <li><a href="#patterns">How many patterns?</a></li>
+                <li><a href="#repeat">Repeatability</a></li>
+                <li><a href="#why-ica">Why ICA?</a></li>
+                <li><a href="#meaning">Interpreting units</a></li>
+              </ul>
+            </li>
+            <li><a href="#write">03 &nbsp; Steering learning</a>
+              <ul>
+                <li><a href="#encode">Steering individual units</a></li>
+                <li><a href="#dictionary">Reconstruction quality</a></li>
+                <li><a href="#intervene">Steering the training process</a></li>
+                <li><a href="#specificity">Testing specificity</a></li>
+              </ul>
+            </li>
+            <li><a href="#related-work">Related work</a>
+              <ul>
+                <li><a href="#development">How capabilities develop</a></li>
+                <li><a href="#interactions">Effects of one update</a></li>
+                <li><a href="#shared-effects">Recurring learning effects</a></li>
+              </ul>
+            </li>
+            <li><a href="#limits">Limitations</a></li>
+            <li><a href="#notes">Methods &amp; data</a></li>
+          </ul>
         </div>
       </details>
       <a class="repo" href="https://github.com/chenjianhuii/LearningFootprints">GitHub ↗</a>
@@ -54,79 +86,155 @@
       <p class="over">Research article <span>·</span> December 2026</p>
       <h1>Learning in Language Models <em>Is Interpretable</em></h1>
       <p class="deck">What does a language model learn from a single token?</p>
+      <div class="byline">
+        <div><a href="mailto:jianhuichennlp@gmail.com">Jianhui Chen</a><span>jianhuichennlp@gmail.com</span></div>
+        <div><a href="mailto:liangmingpan@pku.edu.cn">Liangming Pan<sup>*</sup></a><span>liangmingpan@pku.edu.cn</span></div>
+      </div>
+      <p class="affiliation">PILLAR Lab, Institute of Computational Linguistics, Peking University</p>
+      <p class="correspondence">* Corresponding author</p>
     </header>
-    <figure id="opening" aria-label="One training token and its measured learning footprint">
-      <div class="lead-art">
-        <div class="training">
-          <div class="over">Train on one token</div>
-          <div id="sample">… j + k &amp;=<mark>␣</mark>2 + (-3)</div>
-          <div class="switch" role="group" aria-label="Training token" id="choose-token">
-            <button aria-pressed="true">Space</button><button aria-pressed="false">Digit</button><button aria-pressed="false">#</button>
+    <figure id="opening" aria-labelledby="opening-title">
+      <h2 id="opening-title">Steering learning with <em>a single interpretable unit</em></h2>
+      <p class="opening-subtitle">Amplify or suppress its contribution to a gradient update.</p>
+      <div class="steering">
+        <div class="steering-head">
+          <div class="example-picker">
+            <div id="behaviors"></div>
+            <div id="digits" hidden></div>
+          </div>
+          <span>Qwen2.5-Math-1.5B &nbsp; · &nbsp; Greedy decoding</span>
+        </div>
+        <div class="steering-body">
+          <div class="steering-controls">
+            <div id="unit-choice"></div>
+            <div class="setting">
+              <label for="steer-rate">Learning rate</label>
+              <input id="steer-rate" type="range" min="0" max="4" value="4" step="1">
+              <div class="stops"></div>
+            </div>
+            <div class="setting">
+              <label for="steer-sign">Direction</label>
+              <input id="steer-sign" type="range" min="0" max="1" step="1" value="1">
+              <div class="stops"></div>
+            </div>
+          </div>
+          <div class="shared-prefix">
+            <span class="over">Shared prefix</span>
+            <pre id="steer-prefix"></pre>
+          </div>
+          <div class="continuations" aria-live="polite">
+            <div class="run baseline">
+              <div class="run-head"><strong id="baseline-title">Ordinary SGD</strong><span></span></div>
+              <pre aria-labelledby="baseline-title"></pre>
+              <div class="next-prob"><span></span><b></b></div>
+            </div>
+            <div class="run edited">
+              <div class="run-head"><strong id="edited-title"></strong><span></span></div>
+              <pre aria-labelledby="edited-title"></pre>
+              <div class="next-prob"><span></span><b></b></div>
+            </div>
           </div>
         </div>
-        <div class="signal">
-          <canvas id="landscape" role="img" aria-label="Signed changes in gold log-odds at 43,154 probe positions in archive order, grouped into 50 consecutive blocks. Orange traces follow the strongest increases, blue the strongest decreases."></canvas>
-          <div class="over">43,154 predictions <button id="replay" aria-label="Replay footprint animation" title="Replay animation">↻</button></div>
-        </div>
-        <div id="extremes" aria-live="polite">
-          <div class="rise"><div class="over">More likely</div><code>3 1/4 =<mark>␣</mark>3 + 1/4</code><b>85.13% → 85.32%</b></div>
-          <div class="fall"><div class="over">Less likely</div><code>3 + 1/4 =<mark>␣(</mark>12 + 1)</code><b>20.59% → 20.34%</b></div>
-        </div>
       </div>
-      <figcaption><span>One training step · Qwen2.5-Math-1.5B</span><span id="score-units"></span>
-        <span>␣ marks a space. We show the largest rise and fall in log-odds.</span>
-      </figcaption>
+      <figcaption>Both sides start from the same model and take one SGD step at the same learning rate. On the right, we amplify (+) or subtract (−) one unit’s contribution. We chose examples where the first token changes at +100×. At smaller steps, watch the probabilities even when the words stay the same. <a href="./article/data.html#steering">Method and data</a></figcaption>
     </figure>
-    <noscript><p>The text and video work without JavaScript. Turn it on for the charts, sample selectors and live calculations.</p></noscript>
+    <noscript><p>Turn on JavaScript for the interactive figures and animations. The original video is available for download.</p></noscript>
     <div class="layout" id="reading">
       <aside class="rail">
-        <nav aria-label="Article sections">
-          <a href="#footprint">A single space</a>
-          <a href="#predict">Prediction</a>
-          <a href="#units">Learning units</a>
-          <a href="#meaning">Interpretation</a>
-          <a href="#write">Reconstruction</a>
-          <a href="#intervene">Intervention</a>
-          <a href="#limits">What we can say</a>
-          <a href="#notes">Methods &amp; data</a>
-        </nav>
+        <nav aria-label="Article sections"></nav>
         <a class="up" href="#top">↑ Back to top</a>
       </aside>
       <div class="text">
         <section id="footprint">
-          <p class="first">Look at the first two equals signs. What would you type right after each one?</p>
-          <div class="equation specimen" aria-label="Three and one quarter equals space three plus one quarter equals space open parenthesis twelve plus one close parenthesis over four">3 1/4 =<mark class="rise">␣</mark>3 + 1/4 =<mark class="fall">␣(</mark>12 + 1)/4</div>
-          <p>Probably a space both times. That’s what the author of this solution typed. We gave a language model one lesson on a space in a <em>different</em> equation. Then we came back to this line. The model was now more likely to predict the first highlighted piece and less likely to predict the second.</p>
-          <aside class="margin">A highlight spans one token. The text to its right tells you what came next in the saved answer. The model only saw the prefix to the left.</aside>
-          <p>Why would the same lesson pull two spaces in opposite directions? A language model writes in pieces called <strong>tokens</strong>. A piece can be a word, part of a word, or even a single blank. Here the first highlight is a standalone space. The second is a space <em>and</em> a left parenthesis bundled into one token. Those are two different choices in the model’s vocabulary.</p>
-          <p>We found this pair by looking for the biggest positive and negative changes across <strong>43,154 predictions</strong>. Out of all those places, the two extremes landed eight tokens apart in the same solution. Average over that line and those two changes almost cancel.</p>
-          <p>Here’s where the story goes. We could predict those changes using examples from Python, pull out a pattern that favors spaces before numbers, and then turn that pattern up during training. You can try each part below.</p>
-          <h2>One update, many consequences</h2>
-          <p>Most of the time we ask what a language model knows. Here we ask what one example <em>teaches</em> it. Imagine saving two identical copies of the model. Show one of them a math solution ending in <code>j + k &amp;=</code>. Tell it that the next token was a single space. That is the entire lesson.</p>
-          <p>Inside the model are billions of adjustable numbers called <strong>weights</strong>. Training calculates how a tiny change to each weight would affect the cost of missing that space. These sensitivities form a <strong>gradient</strong>. We take one small step downhill, a training rule called stochastic gradient descent (SGD). We call the resulting change in the weights an <strong>update</strong>.</p>
-          <p>The model uses those same weights for every prediction. Adjust them to favor a space after <code>j + k &amp;=</code> and you can change what it expects after <code>3 1/4 =</code>, too. To find out what else changed, stop training and give the two copies the same long list of questions.</p>
-          <p>Here’s one. Given <code>3 1/4 =</code>, how likely is a standalone space? The text so far is the <strong>prefix</strong>. The prefix and the token we score together make a <strong>probe</strong>. The original model gives the space a probability of 85.13%. The updated model gives it 85.32%. That’s a gain of 0.19 percentage points.</p>
-          <p>For the plots, we put these probabilities on a scale called <strong>log-odds</strong>. It compares the chosen token with all other tokens put together. All you need to follow the story is the sign of the change. Positive means the token became more likely, negative means less likely. The switch under the opening picture shows both scales.</p>
-          <p>We call the whole pattern a <strong>learning footprint</strong>. In principle it gives the change for every possible prefix and next token. Our experiments sample that function at a finite set of positions. Above, we’ve grouped one long row of measurements into 50 blocks. Orange traces the strongest increases in each block. Blue traces the strongest decreases.</p>
-          <div class="formula">
-            <span>Footprint of a training token at one probe</span>
-            <span>= score <em>after the update</em> − score <em>before</em></span>
-          </div>
-          <p>We’ll follow that space through three questions. How much of its footprint can we <a href="#predict">predict</a> from a glimpse? Can we <a href="#meaning">recognize</a> parts of the same lesson in other training examples? And can we <a href="#intervene">strengthen</a> just one of those lessons during training?</p>
+          <h2>Introduction</h2>
+          <p>Large language models (LLMs) have made remarkable progress in recent years, demonstrating increasingly powerful capabilities across a wide range of tasks. Much of this progress has been driven by the availability of high-quality training data and the development of increasingly sophisticated learning algorithms. Despite these advances, our understanding of how language models learn from their training data remains limited.</p>
+          <p>Although modern language models are trained on diverse data and with different learning algorithms, their training processes share a common building block: individual tokens contribute gradients that collectively update the model parameters. Understanding how a model learns from individual tokens can therefore provide a unified perspective for studying how different training data and learning algorithms shape the behavior of language models.</p>
+          <p>Recent studies on <a href="https://arxiv.org/abs/2407.10490">learning dynamics</a> have explored this perspective by examining how the gradients induced by individual training tokens affect the model’s predictions on other tokens (Ren and Sutherland, 2025; Tomihari, 2026; Ren et al., 2026). This perspective has led to valuable insights into various phenomena in language model training, including hallucination, preference optimization, diversity reduction, and catastrophic forgetting. However, examining learning interactions over a limited set of tokens provides only a fragmented view of the learning process. A single training token can simultaneously alter the model’s predictions across a vast number of contexts, making it difficult to form a coherent understanding of what the model learns from that token.</p>
+          <p>In this work, we take a holistic view of these interactions and introduce the concept of a <strong>learning footprint</strong>, defined as a function that characterizes the changes in model predictions induced by a training token across all possible contexts and target tokens. Intuitively, each training token leaves a footprint on the model through its gradient update, reflected in the changes it induces in the model’s predictions. By studying these footprints as a whole, we seek to understand the functional structure underlying how language models learn.</p>
+
           <details class="note">
             <summary>What do we actually measure?</summary>
-            <p>Let <i>s</i> be one supervised position, including its prefix. With cross-entropy loss ℓ<sub>s</sub>, the update is <i>u</i> = −η∇ℓ<sub>s</sub>. For an answer token <i>y</i> with probability <i>p</i>, our score is the log-odds <i>m</i> = log(<i>p</i> / (1 − <i>p</i>)). It compares <i>y</i> with the rest of the vocabulary combined. We use natural logarithms, so a change of log 2 doubles the odds. The opening probabilities are the inverse transform of the measured scores.</p>
+            <p>Let θ denote the model weights. Training on source <i>s</i> with cross-entropy loss ℓ<sub>s</sub> gives a stochastic gradient descent (SGD) step <i>u<sub>s</sub></i> = −η∇<sub>θ</sub>ℓ<sub>s</sub>, where η is the learning rate. For an answer token <i>y</i> with probability <i>p</i>, our score is the log-odds <i>m</i> = log(<i>p</i> / (1 − <i>p</i>)). It compares <i>y</i> with the rest of the vocabulary combined. We use natural logarithms, so a change of log 2 doubles the odds.</p>
+            <p>In the diagram, <i>m(θ)</i> collects those scores over all probes. For one cell, we adapt the <a href="https://arxiv.org/abs/2407.10490">learning dynamics equation</a> to log-odds. Each <i>J</i> is the Jacobian of the model’s vocabulary logits with respect to θ. The vector <i>g<sub>s</sub></i> is the gradient of the source loss with respect to its logits, and <i>a<sub>p</sub></i> is the gradient of the probe score with respect to its logits. Multiplying through the kernel gives the linear approximation for a small step. We measure the actual difference by running the model before and after the update.</p>
             <p>Why keep two scores around? The training loss −log <i>p</i> gives a smaller and smaller change as <i>p</i> approaches one. In fact, d log <i>p</i> = (1 − <i>p</i>) d<i>m</i>. Measuring changes in <i>m</i> lets us see a shift even when the recorded token was already very likely. We compute it from logits by subtracting the log-sum-exp over all other tokens.</p>
-            <p>Each source starts from the same weights. We use the original gradient magnitude and a common learning rate of 6.950458 × 10<sup>−6</sup>. For a span we sum its token losses. For the multi-step experiments we average over supervised tokens in a batch. Later figures label the separate equal-norm and first-order measurements.</p>
+            <p>Each source starts from the same weights. We use the original gradient magnitude and a base learning rate of 6.950458 × 10<sup>−6</sup>. The opening demo and training curves label any multiples of this rate. For a span we sum its token losses. For the multi-step experiments we average over supervised tokens in a batch. Later figures label the separate equal-norm and first-order measurements.</p>
           </details>
+
+          <figure id="views" class="panel">
+            <div class="pair-view">
+              <div>
+                <strong>Learning dynamics</strong>
+                <span>Pairwise interaction between tokens</span>
+                <svg viewBox="0 0 380 268" role="img" aria-label="One cell estimates the change in score at probe p after training on source s using the empirical neural tangent kernel.">
+                  <defs>
+                    <g id="probe-row">
+                      <rect width="25" height="19" rx="3"/><rect x="29" width="25" height="19" rx="3"/>
+                      <rect x="58" width="25" height="19" rx="3"/><rect x="87" width="25" height="19" rx="3"/>
+                      <rect x="116" width="25" height="19" rx="3"/><rect x="145" width="25" height="19" rx="3"/>
+                      <rect x="174" width="25" height="19" rx="3"/><rect x="203" width="25" height="19" rx="3"/>
+                    </g>
+                    <g id="token-grid">
+                      <text x="190" y="19">Probe tokens</text>
+                      <text transform="translate(37 99) rotate(-90)">Source tokens</text>
+                      <g fill="#e6e9e1" transform="translate(76 42)">
+                        <use href="#probe-row"/><use href="#probe-row" y="23"/><use href="#probe-row" y="46"/>
+                        <use href="#probe-row" y="69"/><use href="#probe-row" y="92"/>
+                      </g>
+                      <text x="61" y="103">s</text>
+                    </g>
+                  </defs>
+                  <use href="#token-grid"/>
+                  <text x="175.5" y="37">p</text>
+                  <rect class="focus-cell" x="162" y="87" width="27" height="21" rx="4" pathLength="1"/>
+                  <path class="leader" d="M175.5 108V176Q175.5 184 183.5 184H190V198" pathLength="1"/>
+                  <g class="math-label">
+                    <text x="190" y="224">Δm<tspan>s,p</tspan> ≈ −η a<tspan>p</tspan>ᵀ K<tspan>p,s</tspan> g<tspan>s</tspan></text>
+                    <text class="math-note" x="190" y="252">eNTK &nbsp; K<tspan>p,s</tspan> = J<tspan>p</tspan> J<tspan>s</tspan>ᵀ</text>
+                  </g>
+                </svg>
+              </div>
+              <div>
+                <strong>Learning footprint</strong>
+                <span>Prediction changes across infinitely many contexts</span>
+                <svg viewBox="0 0 380 268" role="img" aria-label="An entire row gives the change in scores across all probes, evaluated after the source update minus before.">
+                  <use href="#token-grid"/>
+                  <g class="more"><text x="323" y="56">…</text><text x="323" y="79">…</text><text x="323" y="102">…</text><text x="323" y="125">…</text><text x="323" y="148">…</text></g>
+                  <rect class="focus-cell" x="74" y="87" width="263" height="21" rx="4" pathLength="1"/>
+                  <path class="leader" d="M205 108V176Q205 184 197 184H190V198" pathLength="1"/>
+                  <g class="math-label">
+                    <text x="190" y="224">F<tspan>s</tspan> = m(θ + u<tspan>s</tspan>) − m(θ)</text>
+                    <text class="math-note" x="190" y="252">After the update − before</text>
+                  </g>
+                </svg>
+              </div>
+            </div>
+            <figcaption><button type="button" id="replay-views" aria-label="Replay matrix animation">↻ Replay</button><strong>One cell or a whole row?</strong> The empirical neural tangent kernel (eNTK) links a source <i>s</i> to a probe <i>p</i> and gives a first-order estimate of the score change. For the footprint, we take the step <i>u<sub>s</sub></i> and compare scores across probes. We can sample this row, even though we can never measure it in full.</figcaption>
+          </figure>
+
+          <h3 id="summary">Summary</h3>
+          <ol class="findings">
+            <li><a href="#predict">Predicting footprints</a>
+              <p>We can extrapolate much of a token’s learning footprint from a small sample of probes. On Qwen Math, just 1,000 observed changes let us predict the direction of changes across 10,384 other positions. That gives us a practical way to study what a model learns from one token.</p>
+            </li>
+            <li><a href="#units">Finding learning units</a>
+              <p>Across thousands of training tokens, we found a relatively stable set of <button class="basis" type="button" aria-describedby="basis-note" aria-expanded="false">basis directions</button><span id="basis-note" role="tooltip" hidden>Independent component analysis (ICA) gives us directions that are generally nonorthogonal in the original footprint space.</span>. When we split the data in half and used the same predictor for both halves, 96 of 256 directions showed up in both. After refitting the weights for each new footprint, those 96 directions captured 94% of the variation in prediction changes due to the model’s internal representations.</p>
+              <p>We call these patterns <strong>learning units</strong>. For each one, we compared the training passages that activated it most strongly with the passages where it most influenced predictions. We could give <strong>84 of 256 units</strong> a high-confidence interpretation.</p>
+              <a class="unit-link" href="./explorer.html">Open the Unit Explorer ↗</a>
+            </li>
+            <li><a href="#write">Steering learning</a>
+              <p>The footprint decomposition gives us an encoder and a decoder that work directly in parameter space. The encoder reads how strongly a gradient update activates each unit. We adjust one strength and use the decoder to modify the training gradient. In short training runs, turning one unit up or down let us strengthen or suppress a learned preference for spaces before numbers.</p>
+            </li>
+          </ol>
+
         </section>
 
         <section id="predict">
           <p class="part">01 &nbsp; / &nbsp; Prediction</p>
-          <h2>Can we fill in the blanks?</h2>
-          <p>Imagine a spreadsheet. Each row belongs to a token we trained on. Each column belongs to a probe. A cell tells us how much teaching that token changed the prediction at that probe.</p>
-          <p>We’ve filled in a thousand rows. Think of them as a library of <strong>references</strong>. Now a new training token arrives. We measure some cells in its row and cover up the rest. Can we fill in the blanks?</p>
-          <p>Suppose a little of one old row plus a lot of another looks like the part we can see. Perhaps the <em>same mixture</em> will work on the hidden part. We use a method called ridge regression to choose how much of each reference to add or subtract. These mixing weights belong to the predictor. The language model stays fixed while we fit them. Once those amounts are set, we use them on the hidden columns too.</p>
+          <h2>Predicting footprints</h2>
+          <h3 id="blanks">Can we fill in the blanks?</h3>
+          <p>Return to our table. We’ve measured the footprints of 1,000 <strong>reference tokens</strong> across the same set of probes, giving us 1,000 rows. Now we train on a new source token, starting from the same model. We see how its update changes predictions at some probes and hide the rest of its row.</p>
+          <p>Suppose we find that, on the observed probes, the new token’s footprint closely matches a weighted combination of the reference footprints. Perhaps the <em>same mixture</em> will work on the hidden part.</p>
+          <p>In the example below, the new token is a space before the number <code>2</code>. We mark spaces with <code>␣</code>. We use ridge regression to fit one weight per reference, using only the visible part of the new row. Then we carry those weights over to the hidden columns. The language model stays fixed while we fit the predictor.</p>
           <figure class="panel" id="walkthrough">
             <div class="viz"></div>
             <figcaption><strong>A small window into the spreadsheet.</strong> We’ve picked the most changed probes on each side of the split and three references that make large contributions to the prediction. Each column scores the highlighted next token after its own prefix. The observed and hidden columns come from different problems. <a href="./article/walkthrough.json">Data</a></figcaption>
@@ -134,32 +242,36 @@
           <p>Try it on our space. The orange line gives our best guess for each token in an unseen solution. The tall spike in the middle is the standalone space. Before you reveal the measurements, look eight tokens to the right. Which direction does the predictor expect the bundled token to move?</p>
           <figure class="panel" id="trace">
             <div class="viz"></div>
-            <figcaption><strong>One solution, token by token.</strong> A 60-token window around the largest absolute held-out change for each source. Scores below the trace use all 10,384 hidden positions. The predictor uses 1,000 mixed-domain references and 32,770 observations. <a href="./article/examples.json">Data</a></figcaption>
+            <figcaption><strong>One solution, token by token.</strong> A 60-token window around the largest absolute held-out change for each source. Scores below the trace use all 10,384 hidden positions. The predictor uses 1,000 mixed-domain references and 32,770 observations. Inspect the calculation for the <button class="gap-link rise" data-gap="58261">standalone space</button> or the <button class="gap-link fall" data-gap="58269">space and parenthesis</button>. <a href="./article/examples.json">Data</a></figcaption>
           </figure>
-          <p>Here’s a surprise. The three biggest contributions to the <button class="gap-link rise" data-gap="58261">first gap</button> all came from Python code. One was the space in <code>max(B -<mark>␣</mark>1,N)</code>. Another was a space at the end of a line. The third was a <code>␣(</code> token with a negative weight. That Python lesson had lowered the score of our standalone space. Subtracting its effect therefore raises our prediction. Click the <button class="gap-link fall" data-gap="58269">second gap</button>. The same three weights now produce contributions in the opposite direction.</p>
-          <p>This example is unusually clean. To find out how far the idea travels, we repeat the exercise with different training texts and different models. We split the problems before fitting. A new token from the very same worked solution would make for a much easier test.</p>
-          <h3>Where did the change happen?</h3>
-          <p>Imagine pausing a model just before it produces the next-token scores. It has built a vector summarizing the prefix, its <strong>representation</strong>. A final layer, the <strong>readout</strong>, turns that vector into scores for the vocabulary.</p>
-          <p>After training, we can feed the <em>old</em> vector to the <em>new</em> readout. This isolates what changed in the readout. Now swap in the new vector too. Those two differences add up exactly to the change we started with.</p>
-          <div class="split-demo" id="split-demo"></div>
-          <p>Try both tokens. In each case, the readout accounts for about four fifths of the shift in log-odds. Later we’ll study the smaller part, the change in how the model represents the prefix. That distinction matters when we ask what one learning unit can explain.</p>
+          <p>Reveal the measurements. The predictor catches the rise at the standalone space and the sharp drop eight tokens later. It slightly overestimates both. How could it do that without seeing either change?</p>
+          <p>The model has billions of adjustable weights, and the list of possible contexts has no end. Yet the mixture we found on one set of problems still works on another. Could <strong>learning footprints share a low-dimensional structure</strong>? If many predictions move together, a few thousand probes might tell us enough to approximate the rest of a footprint.</p>
+
+          <h3 id="general">Does this pattern hold across models and domains?</h3>
+          <p>Before we test that idea, let’s separate two ways a model can learn. When the model reads <code>3 1/4 =</code>, it builds a final hidden vector that summarizes the prefix. Training can change this <strong>representation</strong>. It can also change how the output layer (<code>lm_head</code>) translates a given vector into vocabulary scores. We’ll call that layer the <strong>readout</strong>.</p>
+          <p>We can separate the two effects exactly with one extra prediction. Keep the old representation and pass it through the updated readout. The change from the original score is the readout effect. Now give that same readout the new representation. This second change is the representation effect. The intermediate score cancels when we add them.</p>
+          <div class="formula"><span>Total change = <em>readout change</em> + representation change</span></div>
           <details class="note"><summary>Why hold the old representation fixed first?</summary>
             <p>Call the old and new features <i>h, h′</i> and the old and new output weights <i>W, W′</i>. The readout term is <i>m(W′,h) − m(W,h)</i>. The representation term is <i>m(W′,h′) − m(W′,h)</i>. This order assigns their interaction to the second term. Tied input and output weights are updated once. Their use in computing <i>h′</i> contributes to the representation term.</p>
           </details>
           <p>How do we grade a guess that contains thousands of numbers? Imagine laying the predicted and measured curves on top of one another. <strong>Cosine</strong> tells us how well their shapes line up, even if one is taller. A score of 1 means perfect alignment, 0 means no overall alignment, and −1 means an exact reversal. <strong>Relative error</strong> also penalizes getting the height wrong. Here, smaller is better.</p>
-          <p>In the next figure, pick a type of training text on the left and read across. “GSM” means grade-school math and “Hard” means competition math. “Samples” are model-generated solutions. “Answers” come from the dataset. Each column is a separate experiment with its own library. Qwen’s predictor sees Qwen’s measurements, OLMo’s sees OLMo’s, and so on. To compare tokenizers, we line up character spans in the original text and sum the scores of the tokens inside each span.</p>
+          <p>We repeated the prediction test separately on Qwen2.5-Math-1.5B, OLMo 2 1B, Gemma 2 2B IT and OLMo 3 7B Base. We drew training examples from seven sources. For grade-school math (GSM) and competition math (Hard), we used both model-generated solutions (samples) and written solutions (answers). The other three sources were instruction responses, ordinary prose and Python code.</p>
+          <p>Different models can split the same text into different tokens. So we matched spans of characters and summed token scores within each span. For each model, we used 1,000 reference spans to predict 1,000 new ones from separate problems. We showed the predictor 7,775 probe spans and tested it on 2,699 others. We fit separate predictors for the total change and each of its two parts.</p>
+          <p>Read across a row to compare models trained on the same kind of example. Change <strong>Probe text</strong> to ask where the effects of that training are predictable.</p>
           <figure class="panel" id="fig1">
             <div class="viz"></div>
-            <figcaption><a href="#fig1">Figure 1</a> <strong>Predicting effects across four models and seven training domains.</strong> Each fit uses 1,000 reference spans and 1,000 new source spans, with 7,775 observed and 2,699 hidden probe spans. The bottom row pools sources before scoring. The model columns differ in both architecture and training history. <a href="./article/comparison.json">Data</a></figcaption>
+            <figcaption><a href="#fig1">Figure 1</a> <strong>Predicting effects across four models and seven training domains.</strong> Each column uses that model’s own reference footprints. The bottom row pools all 1,000 test sources before scoring. <a href="./article/comparison.json">Data</a></figcaption>
           </figure>
-          <p>Start at the bottom left. On Qwen, the middle score across 1,000 new training examples is <strong>0.862</strong>. Now switch to relative error and look at the OLMo 3 column. Its directions often line up, yet the errors in magnitude can be large enough to wipe out that advantage.</p>
-          <details class="note"><summary>Why show both numbers?</summary>
+          <p><strong>We can predict footprints across all four models and seven domains.</strong> With all probe texts selected, median cosine ranges from 0.847 to 0.938 across the four models in the bottom row. Even the lowest of the 28 individual model and source combinations reaches 0.677. The predictor often gets the direction right, though it can still miss the size of the change.</p>
+          <p><strong>Representation changes generalize more consistently.</strong> Try switching the probe text from Math to Code for OLMo 2. The representation score barely moves, from 0.954 to 0.944. The readout drops from 0.944 to 0.666. The total stays close to the representation score, moving from 0.946 to 0.922. Across models, representation tends to dominate this pattern of predictability, though Gemma’s readout also generalizes well.</p>
+          <p><strong>Qwen Math is harder to predict outside math.</strong> In the bottom row, its total score is 0.873 on math probes, 0.768 on instructions, 0.708 on code and 0.673 on prose. All three general-purpose models score higher on each non-math probe set. Could specializing a model in one domain change how it learns? These models also differ in architecture, size and training history. Isolating the role of specialization is a question for future work.</p>
+          <details class="note"><summary>The choice of metrics?</summary>
             <p>Imagine a predictor that gets every sign and proportion right but doubles every change. Its cosine is 1, a perfect match in direction. Its relative error is also 1, as large as predicting zero everywhere.</p>
             <p>We compute a cosine per source and take the median. Pooled relative L2 is the length of all residuals stacked together, divided by the length of all measured effects. A few large updates can matter much more for that second score. OLMo 3 Base illustrates the distinction. Its median cosine is 0.847, yet its pooled error is 1.163. Small updates have another limitation. An FP32 weight can round back to its old value after a tiny step.</p>
             <p>For each component we fit ridge regression separately. Center the observed reference columns and divide by their raw root mean square, floored at a fifth of the median positive scale. For standardized reference rows <i>X</i> and query <i>x</i>, solve (XXᵀ + λI)α = Xx. We set λ to 0.01 times the mean diagonal of XXᵀ. Multiply the centered target rows by α and add back the reference mean. The held-out part of the query is used only for scoring.</p>
           </details>
 
-          <h3>Buy another example or another observation?</h3>
+          <h3 id="budget">Buy another example or another observation?</h3>
           <p>There are two ways to give the predictor more information. We can grow its library of past updates, or we can show it more of each new update. Try moving right across a row, then down a column. Which choice buys a bigger gain?</p>
           <figure class="panel" id="fig2">
             <div class="viz"></div>
@@ -172,7 +284,7 @@
             <p>This scaling check used the earlier Qwen archive of 53,260 math training tokens. Each gradient was rescaled to the same parameter length, and the outcome was a drop in cross-entropy. Values average four held-out folds, each with 1,008 references. For this check we estimated means and scales from every training row in each fold. Compare columns within this experiment. Its scores answer a different question from the fixed-rate log-odds test above.</p>
           </details>
 
-          <h3>Does the lesson age?</h3>
+          <h3 id="stages">Does the predictor change across training?</h3>
           <p>The model itself changes during training. If we built our library on Monday and kept training until Friday, would Monday’s predictor still work?</p>
           <p>We can do this experiment on a single training run. We take OLMo 3 7B before a round of fine-tuning on reasoning examples and save three more snapshots, or <strong>checkpoints</strong>, along that run. At each stop, we make two predictions from the new model’s observed changes. One uses a predictor fit at that checkpoint. The other keeps the original predictor frozen.</p>
           <figure class="panel" id="fig3">
@@ -183,130 +295,263 @@
         </section>
         <section id="units">
           <p class="part">02 &nbsp; / &nbsp; Decomposition</p>
-          <h2>How many ways can a model learn?</h2>
-          <p>Let’s go back to the two spaces. Suppose that, across many training tokens, the scores of standalone spaces often move together. We could write down the whole pattern once. For each new update we would only need to say how much of that pattern to add or subtract.</p>
-          <p>Now imagine another recurring pattern for starting a line of code with a comment. A worked example might teach both. In that case we would need two numbers per example. Each number tells us how strongly the update expresses one pattern.</p>
+          <h2>Finding learning units</h2>
+          <h3 id="patterns">How many ways can a model learn?</h3>
+          <p>If we can predict a footprint from a small sample of probes, perhaps certain predictions tend to change together. Do the same patterns recur across updates from different training tokens?</p>
+          <p>Could we express every learning footprint as a linear combination of these patterns around a shared mean, with just the coefficients changing from token to token?</p>
           <div class="formula"><span>footprint ≈ average footprint</span><span>+ <em>a</em> × pattern 1 + <em>b</em> × pattern 2 + …</span></div>
-          <p>Picture a pattern as a row of arrows, one per probe. Up means “more likely,” down means “less likely.” Longer arrows mean bigger changes. The whole row describes a direction. Multiply it by a negative number and every arrow flips.</p>
-          <p>How many patterns do we need? Stack the measured footprints into a table, subtract the average row, and find the direction that captures the most variation. Keep going, each time finding the best direction perpendicular to the ones we already have. That’s principal component analysis, or <strong>PCA</strong>.</p>
-          <aside class="margin">A table with 43,154 columns could in principle have thousands of useful directions. Rank is the number of directions we keep.</aside>
-          <p>Think of the average footprint as our first guess. Some updates look much like that average. Others differ dramatically. We square the differences so that positive and negative changes both count. The resulting measure of spread is called <strong>variance</strong>. How much of it can a few patterns explain?</p>
-          <p>We’ll start with just the representation part on Qwen math problems. Slide the rank up and watch how much variation is left over.</p>
+          <p>We first used PCA to estimate how many directions we need to describe the learning footprint space. We fit the directions on Qwen Math updates and measured how much variance they capture in the footprints of held-out training tokens. Here we focus on the representation component.</p>
           <figure class="panel" id="fig4">
             <div class="viz"></div>
-            <figcaption><a href="#fig4">Figure 4</a> <strong>How much variation fits in a small space?</strong> Axes fit on 1,000 Qwen math reference updates, evaluated on 1,000 other updates across the same 43,154 probe positions. We project the measured test rows, centered at their test mean. Here the full probe row is visible. <a href="./article/comparison.json">Data</a></figcaption>
+            <figcaption><a href="#fig4">Figure 4a</a> <strong>Variance captured by PCA.</strong> We used fixed-rate SGD for 1,000 reference updates and 1,000 held-out updates. Each footprint spans 43,154 probes. We centered the measured test footprints at their own mean before projecting them onto the fitted directions. <a href="./article/comparison.json">Data</a></figcaption>
           </figure>
-          <p>With 64 patterns we can account for <strong>94.3% of the variation</strong> on these new training tokens. This time we gave the method the entire row and asked for a short description. Earlier we asked it to guess missing entries. The two tests answer different questions.</p>
-          <aside class="margin">Large changes count heavily here. Just ten of the 1,000 test updates account for 58% of the squared deviations in this view.</aside>
-          <h3>Choosing axes we can read</h3>
-          <p>Draw a point on a page. Describe its location by how far you go right and how far you go up. Now tilt the ruler. You need two different numbers to get to the very same point.</p>
-          <p>The amount we move along each axis is its <strong>coefficient</strong>. Try it with two parts of our space update. Each colored segment is one part of the trip. Move the slider. The two numbers change, yet the destination stays put. At zero degrees the directions are two of the learned units we’ll meet below, 004 and 006.</p>
-          <figure class="panel" id="rotation">
+          <p>Just eight directions capture 87.73% of the held-out variance. With 64 directions, that rises to <strong>94.28%</strong>. A small subspace describes most of the variation. But how much can we trust the individual directions inside it?</p>
+
+          <h3 id="repeat">Would we find these directions repeatedly?</h3>
+          <p>We compared three ways to choose directions at each rank. <strong>PCA</strong> orders them by explained variance. <strong>Varimax</strong> rotates the PCA axes to concentrate each direction’s loadings on a subset of probes. <strong>Independent component analysis (ICA)</strong> looks for directions whose coefficients vary as independently as possible across training tokens.</p>
+          <p>For this comparison, we used a larger archive of Qwen Math updates rescaled to equal norm. We split 18 problems into two groups of nine and fit each method independently on each half. Both halves used the same predictor to estimate footprints from a sample of probes.</p>
+          <p>We matched directions across the full fit and the two halves, allowing their order and signs to change. To count a direction as <strong>repeatable</strong>, we required all three matches to agree, each pair to have an absolute cosine of at least 0.70, and the two halves’ coefficients to correlate at least 0.60 on validation tokens.</p>
+          <p>How much of a new footprint could we recover from just those directions? We kept each method’s repeatable directions, refit their coefficients separately for each held-out footprint, and measured the fraction of variance they captured.</p>
+          <figure class="panel" id="directions">
             <div class="viz"></div>
-            <figcaption><strong>Same update, different coordinates.</strong> We rotate the two coefficients and the matching effect patterns together, using real measurements for the source space. Only the two units’ joint contribution is shown. This illustrates the geometry of a change of coordinates. ICA also rescales directions when mapping them back to the original space. <a href="./article/composition.json">Data</a></figcaption>
+            <figcaption><a href="#directions">Figure 4b</a> <strong>Which directions recur, and how much do they explain?</strong> Select a rank to compare the three methods on the same split. Coverage uses 6,739 held-out representation footprints. The bottom plot varies only the cosine cutoff, keeping the matching and coefficient criteria fixed. <a href="./article/directions.json">Data</a></figcaption>
           </figure>
-          <p>If so many descriptions work, which would you want to read? PCA looks for the greatest spread. A direction that mixes spacing and comments could have a lot of spread while telling us little about either one by itself.</p>
-          <p>We use independent component analysis, or <strong>ICA</strong>, to find a different set of coordinates inside the PCA space. It looks for patterns that can vary independently. Ideally, knowing how much of the spacing pattern we have tells us little about how much of the comment pattern we have. Keeping all the directions preserves the space. What changes is the description of an individual update.</p>
-          <p>We call a pattern together with the rule for reading its strength a <strong>learning unit</strong>. The strength it assigns to an update is its <strong>activation</strong>. A neuron responds when the model processes a prefix. A learning unit responds when a training example changes the weights. We can ask both what activates it and what it tends to change.</p>
-          <h3>Would we find the same unit twice?</h3>
-          <p>We collected 256 such patterns into a <strong>dictionary</strong>, a list we can reuse to describe different updates. We used a larger Qwen math archive and gave each training update the same length for discovery. This lets a small gradient have as much say about direction as a large one. When we ask what an ordinary training token actually contributes, we keep its original magnitude.</p>
-          <p>We split the discovery problems in two and fit a dictionary to each half. Both halves use the same predictor to fill in missing entries before looking for patterns. For example, Unit 004 in the full dictionary matched Unit 166 in the first half and Unit 025 in the second. Its arrows can even flip if the corresponding coefficients flip too. So we match similar patterns, align their signs and ask whether they respond to the same updates on fresh problems.</p>
+          <p>At rank 256, all three full sets of directions span the same space and capture 98.18% of the held-out variance. Once we keep only the repeatable directions, the picture changes. Varimax gives us the most directions, 190, but together they capture 82.17%. PCA gives us just 10, yet they capture 88.70%. With refitted coefficients, <strong>ICA’s 96 repeatable directions capture 94.00%</strong>.</p>
+          <p>How close are the matches? Try raising the cosine cutoff in the bottom plot. At 0.90, Varimax still leads ICA by 82 directions to 72. At 0.95, ICA has 43 matches and Varimax has 28. At 0.98, the counts are 24 and 5. This sensitivity check shows that ICA has more near-identical matches on this split. We keep the original 0.70 cutoff throughout the analysis.</p>
+
+          <h3 id="why-ica">Why did we choose ICA?</h3>
+          <p>A line of Python can contain both a space before a number and a <code>#</code> introducing a comment. We’d like to tell when a training token reinforces one convention, when it reinforces the other, and when it does both. ICA looks for patterns whose strengths vary as independently as possible across updates. That makes it a natural starting point for studying what each pattern does.</p>
+          <p>At rank 256, ICA gave us more repeatable directions to investigate than PCA, better joint coverage than Varimax, and the most near-identical matches at 0.95 and 0.98. Coverage alone would be a poor way to pick individual directions. Even 96 randomly chosen ICA directions captured 94.47% of the variance in the median trial after refitting. Matching tells us which patterns we can find again. To interpret them, we need to look at the text.</p>
+          <p>We call the ICA directions <strong>learning units</strong> and their coefficients <strong>activations</strong>. Figure 5 shows all 256 units, with the 96 repeatable ones highlighted.</p>
           <figure class="panel" id="fig5">
             <div class="viz"></div>
             <figcaption><a href="#fig5">Figure 5</a> <strong>Repeatability of the 256 directions.</strong> Each point represents one full-fit unit. The horizontal axis measures similarity of the effect patterns. The vertical axis measures agreement on the strengths assigned to validation updates. Select a point or enter a unit number. <a href="./article/stability.json">Data</a></figcaption>
           </figure>
-          <p>With that shared predictor, <strong>96 directions recur</strong>. One of them, Unit 004, takes us back to the opening space.</p>
-          <p>There’s a catch. If we use those 96 directions to describe a new footprint, can we simply cross out the other 160 terms? Try the two buttons below. In one case we choose the best new amounts for the 96 directions. In the other we keep their original amounts.</p>
-          <div id="retention" class="panel"></div>
-          <p>Why the gap? Several units can push a prediction in opposite directions. Remove one and its partner may now push too hard. Giving the remaining directions new weights lets them compensate.</p>
           <details class="note">
             <summary>How robust is that count to changing the predictor?</summary>
             <p>We repeated the half fits three times with different initializations, matching each to the original full dictionary. When both halves shared one predictor trained on 504 references, 79–82 directions recurred. When each half had its own predictor trained on 504 references from its own problems, 41–42 recurred. Unit 004 passed once in the three separate-predictor runs. These checks vary the initialization on one problem split. The count depends on what the two fits share. <a href="./article/repeatability.json">See all nine fits</a>.</p>
-            <p>As another check, we drew 500 random subsets of 96 directions from the same dictionary. After choosing the best coefficients for each test row, their median coverage was 94.47%, close to the 94.00% for the repeating set. Repeatability tells us which patterns we can find again. It doesn’t give those patterns a special compression advantage.</p>
+            <p>For the random comparison, we drew 500 subsets of 96 directions uniformly from the same 256-unit dictionary. For each subset we refit the coefficients on each test footprint using the same projection as for the repeatable set.</p>
           </details>
           <details class="note">
             <summary>How we fit, match and count the units</summary>
-            <p>The discovery archive contains 53,260 source tokens. The model took a separate step of length 0.0221841 along each negative cross-entropy gradient. We converted the saved losses to log-odds and isolated the representation effect. A ridge model used 1,008 references and 2,000 observed positions to predict the footprint at 39,458 positions. We fit PCA and symmetric FastICA to the predictions for 39,971 discovery tokens from 18 problems. Each half contains nine problems and contributes 504 references to that shared predictor.</p>
+            <p>The discovery archive contains 53,260 source tokens. The model took a separate step of length 0.0221841 along each negative cross-entropy gradient. We converted the saved losses to log-odds and isolated the representation effect. A ridge model used 1,008 references and 2,000 observed positions to predict the footprint at 39,458 positions. We fit PCA, Varimax and symmetric FastICA to the predictions for 39,971 discovery tokens from 18 problems. Each half contains nine problems and contributes 504 references to that shared predictor.</p>
             <p>We match the full and two half dictionaries pairwise by maximum total absolute cosine. A unit recurs if all three assignments agree, each of the three matched loading cosines has magnitude at least 0.70, and sign-aligned coefficients from the two halves correlate at least 0.60 on 6,550 validation tokens. The plot shows the smallest of the three cosines and the validation correlation. Inconsistent matches are marked separately.</p>
             <p>We project the centered <em>measured</em> test rows onto an orthonormal basis for the selected loadings’ joint span. The test contains 6,739 tokens from three held-out problems. The full dictionary covers 98.18%. Requiring good prediction of the coefficients as well (validation correlation ≥ 0.60 and sign agreement ≥ 65%) selects 78 axes covering 91.78%. These are different selection rules on the same fitted dictionary. All 256 remain available for inspection.</p>
           </details>
-        </section>
 
-        <section id="meaning">
-          <p class="part">03 &nbsp; / &nbsp; Interpretation</p>
-          <h2>What does a space teach?</h2>
-          <p>To read Unit 004 we need two lists. Start with the training side. Which examples push the update along this direction? Then look at the prediction side. If we move the weights along that direction, which next tokens become more likely?</p>
-          <p>The lists needn’t look alike. A worked answer can teach the model something about code formatting even if the particular training token is a digit. And a token that activates the unit strongly can activate other units that pull the same prediction the opposite way.</p>
-          <p>We scanned 7,000 positions in 700 responses. They include elementary arithmetic, competition math, instructions, ordinary text and code. We estimate each unit’s response on both sides using the local slope. Think of a tangent line touching a curve. It tells you the direction and steepness right now. We call this a <strong>first-order estimate</strong>. Later we’ll actually take the steps and measure where we land.</p>
-          <figure class="panel" id="fig6">
-            <div class="viz"></div>
-            <figcaption><a href="#fig6">Figure 6</a> <strong>One unit, seven domains.</strong> Each bar summarizes 1,000 positions. The left column shows how strongly the training tokens activate the unit. The right shows how strongly the unit affects predictions there. Both use first-order estimates. Each column has its own scale. Root mean square (RMS) emphasizes large values. Median magnitude gives the middle value after ignoring signs. <a href="./article/scan.json">Data</a></figcaption>
+          <h3 id="meaning">Can we interpret these learning units?</h3>
+          <p>Across 7,000 token positions in seven domains, we collected the passages that activated each unit most strongly in the positive and negative directions. We also collected the passages where that unit most increased or decreased a target token’s log-odds. We used GPT-6.2-sol to analyze these examples and propose an interpretation for each unit. Of the 256 units, <strong>84</strong> received high-confidence interpretations, <strong>69</strong> medium and <strong>103</strong> low. You can inspect the examples and interpretations for all 256 in the <a href="./explorer.html">Unit Explorer</a>.</p>
+          <figure id="fig6">
+            <div class="confidence-bar" role="img" aria-label="Interpretation confidence across 256 units. High 84, medium 69, low 103.">
+              <span>High · 84</span><span>Medium · 69</span><span>Low · 103</span>
+            </div>
+            <figcaption><a href="#fig6">Figure 6</a> Confidence reflects how consistently the examples support an interpretation. <a href="./data/interpretations.json">Data</a></figcaption>
           </figure>
-          <p>In the default view for Unit 004, grade-school reference solutions have the largest activation RMS. Change the summary to <strong>Median magnitude</strong> and ordinary text moves into first place. How can both be true? Just one position in the grade-school solutions contributes over a third of the squared activation there. A few large responses can dominate this average. Let’s read some of the examples.</p>
-          <h3>Read the examples before the label</h3>
-          <p>The <strong>decoder</strong> tells us what the unit pushes the model to predict. Look down its positive examples. The algebra changes. The names of the Python variables change. What survives is the tiny gap before a number. Now switch to the activations. The same motif is easy to see when gradient lengths are equalized. The largest ordinary SGD activations include a much wider range of text.</p>
           <figure class="panel" id="fig7">
             <div class="viz"></div>
-            <figcaption><a href="#fig7">Figure 7</a> <strong>Reading a unit from both ends.</strong> The highest and lowest scoring positions in the seven-domain scan. Each highlight is one token. Click an example for its context and all 256 natural SGD activations. Both activation views use first-order estimates. Equal length also centers the coefficients at the discovery mean. <a href="./article/scan.json">Data</a></figcaption>
+            <figcaption><a href="#fig7">Figure 7</a> <strong>What activates a unit, and what does it influence?</strong> For each of six units, compare the four highest and lowest scores on each side. Activations use equal-norm updates. Target influence estimates the change in log-odds along the unit’s decoder direction. Both are first-order estimates. Select any highlighted example to see its context. <a href="./article/scan.json">Data</a></figcaption>
           </figure>
-          <p>Try Unit 075 and choose <strong>Equal length</strong>. All four top examples have a newline just before <code>print</code>. Now look at the other end of the ranking. There, too, we find <code>print</code>, this time after a different line break. A label like “Python” would miss the distinction.</p>
-          <p>Unit 098 is harder. An <code>x</code> recurs among strong equal-norm activations, while some of the largest decoder effects occur around code output. We keep that interpretation tentative. The <a href="./explorer.html#axes/098">full explorer</a> gives every unit a hypothesis, a qualitative confidence label and links to the evidence behind it.</p>
-          <aside class="margin">A label is a human reading of selected examples. Stability asks if a direction reappears. These are separate judgments.</aside>
-          <h3>Put the pieces back together</h3>
-          <p>Return to our source space. This time we’ll score a new destination from the seven-domain scan. How much does Unit 004 contribute to the space in <code>remaining_trays + 7</code>? Multiply the source’s activation by the unit’s effect at that destination. Do this 256 times and add the products.</p>
-          <div id="mix" class="panel"></div>
-          <p>A nat is one unit on our log-odds scale. For the initial pair, Unit 004 contributes about +2.44 thousandths of a nat. Unit 180 takes back about 1.13. Try switching off 180. Removing a contribution can make the predicted effect <em>larger</em>.</p>
-          <p>That is why we have to look at combinations. A label for a single unit tells us one part of the update. Even its sign can disagree with the sum.</p>
         </section>
 
         <section id="write">
-          <p class="part">04 &nbsp; / &nbsp; Reconstruction</p>
-          <h2>Can we write a lesson back into the weights?</h2>
-          <p>So far, we have described units by the marks they leave on predictions. To change training we need something we can add to a gradient update. A list of 43,154 numbers has the wrong shape for that job.</p>
-          <p>For very small updates, doubling the change in the weights roughly doubles its effect on predictions. Combining two updates roughly adds their effects. Bigger steps leave more room for that approximation to break down.</p>
-          <p>That gives us a way back to the weights. Think about where a pattern came from. We built it as a weighted combination of effects from reference updates. We still have the recipe. Apply those same weights to the <em>parameter updates</em> that produced the effects, and we get a direction we can actually write into the model.</p>
-          <figure id="film">
-            <video controls playsinline preload="metadata" poster="./assets/film.jpg" width="1280" height="720" aria-describedby="film-caption">
-              <source src="./assets/learning_footprints_motion_v2.mp4" type="video/mp4">
-              <a href="./assets/learning_footprints_motion_v2.mp4">Watch the 16-second film</a>
-            </video>
-            <figcaption id="film-caption"><strong>From a token to an intervention.</strong> In the first half, an encoder reads a gradient update and a decoder combines its learning units. In the second, we change one coefficient before applying the update. The curves illustrate the idea. <a href="#fig9">Figure 9</a> shows the measured trajectories. <a href="./assets/learning_footprints_motion_v2.mp4" download>MP4 ↓</a></figcaption>
-          </figure>
-          <p>The <strong>encoder</strong> reads an update and returns a list of signed strengths. The <strong>decoder</strong> gives us a parameter direction for each strength. Together they let us take an update apart and assemble a new one. We can check the result by asking whether the reassembled update causes the same changes on problems we kept out of the fit.</p>
-          <details class="note">
-            <summary>When does the recipe work mathematically?</summary>
-            <p>Locally, the representation footprint of a small update <i>u</i> is approximately <i>J u</i>, where <i>J</i> is the Jacobian of the probe margins through the representation path. That approximation is linear. For a matrix of reference updates <i>U</i> and mixing weights <i>C</i>, we get <i>J(UC) = (JU)C</i>. The decoder is <i>D = UC</i>.</p>
-            <p>Let <i>H</i> contain the effect patterns on the fit probes. ICA loadings need not be perpendicular, so a plain dot product can count one contribution twice. We use a dual basis <i>Q</i> with <i>QᵀH = I</i>. The encoder is <i>E = QᵀJ</i>. To assess a natural update we use <i>Eu</i> with no intercept and compare <i>JDEu</i> with <i>Ju</i> on other probes. There is no requirement that <i>DEu</i> be close to <i>u</i> in weight space.</p>
-            <p>A decoder built from finite changes is only an approximation to this local construction. For the explorer’s frozen dictionary, an end-to-end first-order check on 16 test updates from three problems gives pooled relative error 0.265 at natural gradient magnitudes over all probes, and 0.396 on 1,696 positions outside both the fit and observation sets. The next experiment fits fresh dictionaries directly to first-order data.</p>
+          <p class="part">03 &nbsp; / &nbsp; Intervention</p>
+          <h2>Steering learning</h2>
+          <h3 id="encode">Can we steer individual learning units during training?</h3>
+          <p>Suppose a training example teaches the model both to put a space before a number and to indent a line of code. Could we strengthen just the spacing contribution to the next update?</p>
+          <p>We already have a way to describe the two contributions. In the footprint decomposition <i>F ≈ AH</i>, each row of <i>H</i> describes a pattern of prediction changes. Each row of <i>A</i> tells us how strongly one training token activates those patterns. To intervene during training, we need to carry this decomposition from <strong>footprint space into parameter space</strong>.</p>
+
+          <p><strong>Reading an update.</strong> Start with the update the optimizer is about to make. For a small step, we can estimate how each probe score will change from its local slope. We then ask which mixture of our existing units best explains that footprint. This gives us an <strong>encoder</strong> that reads the strength of each unit directly from the proposed update.</p>
+          <details class="note derivation" id="derive-footprint">
+            <summary><span>01</span> From parameter updates to the footprint matrix</summary>
+            <p>Fix a checkpoint with <i>P</i> parameters, <i>N</i> source tokens and <i>M</i> probes. Stack the parameter updates as columns of <i>U</i>. The corresponding footprints are rows of <i>F</i>.</p>
+            <div class="math-line">U=[u_1,\ldots,u_N]\in\mathbb R^{P\times N}</div>
+            <div class="math-line">F_{ij}=m_j(\theta+u_i)-m_j(\theta)</div>
+            <p>Here <i>m</i><sub>j</sub> is the prediction score at probe <i>j</i>. A first-order Taylor expansion gives</p>
+            <div class="math-line">F_{ij}\approx\nabla_\theta m_j(\theta)^\top u_i.</div>
+            <p>Stack the probe gradients as rows of the Jacobian. For the representation component studied here, take the derivative through the representation path with the readout held fixed.</p>
+            <div class="math-line">J=\begin{bmatrix}\nabla_\theta m_1(\theta)^\top\\ \vdots \\ \nabla_\theta m_M(\theta)^\top\end{bmatrix}\in\mathbb R^{M\times P}</div>
+            <div class="math-line result">\underbrace{F^\top}_{M\times N}\approx\underbrace{J}_{M\times P}\,\underbrace{U}_{P\times N}</div>
+            <p>For the finite-step representation effect, we evaluate the difference with the updated readout on both representations. At first order we can use the checkpoint readout because its interaction with the representation change is second order.</p>
           </details>
-          <h3>Where should the dictionary come from?</h3>
-          <p>Suppose our entire library comes from math. Can it express the lessons a Python function would teach? We gave eight dictionaries the same budget of 400 training positions each. Seven specialized in one domain apiece. The eighth split its budget as evenly as possible across all seven.</p>
+          <details class="note derivation" id="derive-encoder">
+            <summary><span>02</span> Deriving the encoder by least squares</summary>
+            <p>Write the decomposition with <i>K</i> learning units. We suppress the centering term for now and restore it in the decoder derivation.</p>
+            <div class="math-line">\underbrace{F}_{N\times M}\approx\underbrace{A}_{N\times K}\,\underbrace{H}_{K\times M}</div>
+            <p>The transpose of row <i>i</i> of <i>A</i> is the activation vector <i>a</i><sub>i</sub>. Its footprint is approximately <span class="math-inline">H^\top a_i</span>. For a new update <i>u</i>, the first-order footprint is <span class="math-inline">f=Ju</span>. Choose the activations that minimize the squared reconstruction error.</p>
+            <div class="math-line">a^*=\arg\min_a\,\lVert f-H^\top a\rVert_2^2</div>
+            <p>Setting the gradient with respect to <i>a</i> to zero yields the normal equations. If <i>H</i> has full row rank, we can solve them directly.</p>
+            <div class="math-line">\begin{aligned}HH^\top a^*&amp;=Hf\\ a^*&amp;=(HH^\top)^{-1}Hf\\ &amp;=(HH^\top)^{-1}HJu.\end{aligned}</div>
+            <p>At this checkpoint the operation is a fixed linear map. We call it the encoder.</p>
+            <div class="math-line result">\begin{gathered}E=(HH^\top)^{-1}HJ=(H^\top)^+J\\ E\in\mathbb R^{K\times P},\qquad a=Eu\end{gathered}</div>
+            <p>The superscript <span class="math-inline">+</span> denotes the Moore–Penrose pseudoinverse. The rows of <span class="math-inline">Q^\top=(HH^\top)^{-1}H</span> form the dual basis, so <span class="math-inline">Q^\top H^\top=I_K</span>. This accounts for overlap between ICA directions. For orthonormal PCA directions, <span class="math-inline">HH^\top=I_K</span> and the encoder simplifies to <span class="math-inline">E=HJ</span>.</p>
+          </details>
+
+          <p><strong>Writing a unit back into the weights.</strong> Imagine that we can reproduce the spacing pattern by adding some reference footprints and subtracting others. We still have the parameter updates that produced those footprints. What happens if we combine the updates with <em>exactly the same weights</em>?</p>
+          <p>For small steps, taking a weighted sum of updates gives approximately the same weighted sum of prediction changes. So each unit gives us a direction in parameter space. Collect those directions and we have a <strong>decoder</strong>. Both maps follow from the decomposition we already fit. We don’t need to train another neural network.</p>
+          <details class="note derivation" id="derive-decoder">
+            <summary><span>03</span> Deriving the decoder from the same linear combination</summary>
+            <p>Let <span class="math-inline">h_k=H_{k,:}^\top</span>. We want a parameter direction <i>d</i><sub>k</sub> whose effect on the probes is approximately <i>h</i><sub>k</sub>. Stack these directions as columns.</p>
+            <div class="math-line">D=[d_1,\ldots,d_K]\in\mathbb R^{P\times K}</div>
+            <div class="math-line">Jd_k\approx h_k,\qquad JD\approx H^\top</div>
+            <p><strong>Find the weights in footprint space.</strong> The approximation <i>F ≈ AH</i> alone does not specify the weights. For a direct least-squares fit, fix a full-column-rank <i>A</i> and solve for the loadings.</p>
+            <div class="math-line">\begin{aligned}H&amp;=\arg\min_X\lVert F-AX\rVert_F^2\\&amp;=(A^\top A)^{-1}A^\top F.\end{aligned}</div>
+            <p>Transpose the solution. Each column of <i>C</i> now gives the combination of source footprints that yields one unit.</p>
+            <div class="math-line">C=A(A^\top A)^{-1}\in\mathbb R^{N\times K}</div>
+            <div class="math-line">H^\top=F^\top C</div>
+            <p><strong>Reuse the weights in parameter space.</strong> Substituting the first-order relation from step 1 gives</p>
+            <div class="math-line">H^\top=F^\top C\approx (JU)C=J(UC).</div>
+            <p>We can therefore construct a decoder without inverting the probe Jacobian.</p>
+            <div class="math-line result">D=UC=UA(A^\top A)^{-1}</div>
+            <p><strong>Centering.</strong> Our ICA fit subtracts the mean footprint. Write the centering matrix and centered decomposition as</p>
+            <div class="math-line">B=I_N-\tfrac{1}{N}\mathbf 1\mathbf 1^\top,\qquad BF\approx AH.</div>
+            <p>Since <span class="math-inline">(BF)^\top=F^\top B</span>, the direct construction becomes</p>
+            <div class="math-line">D=UB A(A^\top A)^{-1}.</div>
+            <p>For centered activations <span class="math-inline">BA=A</span>, so the simpler expression still applies. When reading a natural SGD update we use a linear encoder with no intercept. A zero update then has zero activation.</p>
+            <p><strong>How we built the actual dictionary.</strong> We fit ICA on predicted footprints. Those predictions were already linear combinations of reference footprints after centering. We carried the combinations through PCA and ICA to obtain a matrix of reference weights <span class="math-inline">C_{\rm ref}</span>. We then used the corresponding reference updates.</p>
+            <div class="math-line">H^\top=F_{\rm ref}^\top C_{\rm ref},\qquad D=U_{\rm ref}C_{\rm ref}</div>
+            <p>This construction gives one possible decoder. Adding any matrix <i>Z</i> with <span class="math-inline">JZ=0</span> leaves its first-order effects on these probes unchanged.</p>
+          </details>
+
+          <p><strong>Editing one contribution.</strong> To double the contribution of Unit 004, add one more copy of its parameter direction, weighted by its activation. To remove that contribution, subtract one copy. Starting with the original update lets us keep everything else, including the part our units don’t explain.</p>
+          <p>Watch the space before <code>7</code> in the animation. In the first scene, the update activates two units. In the second, follow the multiplier <i>λ</i> on the orange path to see how we change just the spacing contribution.</p>
+          <figure id="film" class="panel">
+            <div class="lesson" data-scene="read" hidden>
+              <div class="lesson-head">
+                <strong>Read the update</strong>
+                <div class="chapters" role="group" aria-label="Animation chapter">
+                  <button type="button" aria-pressed="true">01 &nbsp; Interpretation</button>
+                  <button type="button" aria-pressed="false">02 &nbsp; Intervention</button>
+                </div>
+              </div>
+              <div class="lesson-stage">
+                <svg class="circuit" viewBox="0 0 444 272" role="img" aria-label="A training step on the space before 7 creates an update u. The encoder gives a strength to each learning unit. The decoder combines the units into a parameter update. In the intervention, only the contribution from Unit 004 is rescaled.">
+                  <defs>
+                    <g id="weight-glyph">
+                      <rect x="-29" y="-29" width="58" height="58" rx="9" fill="#fffefa" stroke="currentColor" stroke-width="1.4"/>
+                      <path d="M-15 -11v-3 M-9 -11v-7 M-3 -11v-5 M3 -11v-10 M9 -11v-4 M15 -11v-7" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+                    </g>
+                  </defs>
+                  <text x="56" y="19">Train on</text>
+                  <g class="source-glyph">
+                    <rect x="4" y="30" width="104" height="36" rx="5" fill="#f0f1eb"/>
+                    <rect x="61" y="33" width="20" height="30" rx="4" fill="var(--green)"/>
+                    <text x="21" y="54">14</text><text x="46" y="54">+</text><text x="71" y="54" fill="white">␣</text><text x="93" y="54">7</text>
+                  </g>
+                  <path d="M56 70V107m-5 -5 5 5 5 -5" stroke="#98a89f" stroke-width="1.6" fill="none"/>
+                  <circle class="source-signal" cx="56" cy="70" r="4.5" fill="var(--green)"/>
+                  <text x="222" y="19">Learning units</text>
+                  <g class="wires" fill="none"></g>
+                  <g class="in-update" transform="translate(56 143)">
+                    <use href="#weight-glyph"/>
+                    <text class="variable" y="16">u</text>
+                  </g>
+                  <g class="out-update" transform="translate(388 143)">
+                    <use href="#weight-glyph"/>
+                    <text class="variable" y="16">û</text>
+                  </g>
+                  <text x="56" y="196">Gradient</text><text x="56" y="213">update</text>
+                  <text x="388" y="196" class="output-label">Reconstructed</text><text x="388" y="213">update</text>
+                  <g class="scale-tag" transform="translate(279 102)">
+                    <rect x="-22" y="-13" width="44" height="26" rx="13" fill="var(--warm)" stroke="var(--rust)" stroke-width="1"/>
+                    <text y="5">× λ</text>
+                  </g>
+                  <g class="operators">
+                    <text x="130" y="251">Encoder <tspan>E</tspan></text>
+                    <text x="314" y="251">Decoder <tspan>D</tspan></text>
+                  </g>
+                </svg>
+                <div class="consequences">
+                  <svg class="unit-effects" viewBox="0 0 300 254" role="img" aria-label="Unit 004 favors spaces before numbers. Unit 003 responds to indentation. These examples illustrate the two interpretations.">
+                    <g class="numeric">
+                      <circle cx="15" cy="22" r="4" fill="currentColor"/>
+                      <text x="27" y="26" class="unit-id">UNIT 004</text>
+                      <text x="10" y="59" class="effect-label">Numeric spacing</text>
+                      <rect x="10" y="72" width="280" height="38" rx="5" fill="#f6f4ed"/>
+                      <rect x="59" y="78" width="20" height="26" rx="3" fill="var(--warm)"/>
+                      <text x="24" y="97" class="example">14 +<tspan x="64">␣</tspan><tspan x="80">7</tspan></text>
+                    </g>
+                    <g class="indent">
+                      <circle cx="15" cy="141" r="4" fill="currentColor"/>
+                      <text x="27" y="145" class="unit-id">UNIT 003</text>
+                      <text x="10" y="177" class="effect-label">Indentation</text>
+                      <rect x="10" y="189" width="280" height="58" rx="5" fill="#f6f4ed"/>
+                      <rect x="21" y="217" width="46" height="24" rx="3" fill="var(--cool)"/>
+                      <text x="24" y="211" class="example">if x &gt; 0:<tspan x="24" y="234">␣␣␣␣</tspan><tspan x="69">y = 1</tspan></text>
+                    </g>
+                  </svg>
+                  <svg class="effect-plot" viewBox="0 0 300 254" role="img" aria-label="Measured change in numeric spacing log-odds relative to ordinary training over 20 steps. Amplifying Unit 004 raises the score, subtracting lowers it, and a random edit stays near ordinary training."></svg>
+                </div>
+              </div>
+              <div class="lesson-key">
+                <span class="lesson-math">a = Eu &nbsp; · &nbsp; û = Da</span>
+                <span class="lesson-copy">Read the strength of each unit, then combine their effects.</span>
+              </div>
+              <div class="lesson-controls">
+                <button type="button" class="lesson-play">Play</button>
+                <input type="range" min="0" max="16" step="0.05" value="0" aria-label="Animation position in seconds">
+                <output>0:00 / 0:16</output>
+                <button type="button" class="lesson-replay" aria-label="Replay from the start">↻</button>
+              </div>
+            </div>
+            <figcaption id="film-caption"><strong>From a token to an intervention.</strong> The diagram illustrates how a single update activates different units. The curves show how editing Unit 004 changed the log-odds of a space before a number, relative to ordinary training. We averaged over 48 prefixes at the 100× learning rate in <a href="#fig9">Figure 9</a>. <a href="./assets/learning_footprints_motion_v2.mp4" download>Original MP4 ↓</a></figcaption>
+          </figure>
+          <p>What should a successful reconstruction preserve? The decoder can move the weights in a different direction and still produce the same changes in prediction. To first order, we expect to recover <strong>the part of the footprint that lies in the span of our learning units</strong>. Whether those effects carry over to new probes is an experimental question.</p>
+          <details class="note derivation" id="derive-projection">
+            <summary><span>04</span> What does the encoder–decoder reconstruct?</summary>
+            <p>The three relations that connect the spaces are</p>
+            <div class="math-line result">\begin{aligned}E&amp;=(H^\top)^+J\\D&amp;=UC\\JD&amp;\approx H^\top.\end{aligned}</div>
+            <p>Encode a new update and decode the resulting activations.</p>
+            <div class="math-line">u\xrightarrow{E}a\xrightarrow{D}\hat u,\qquad\hat u=DEu</div>
+            <p>Its first-order footprint on the fit probes is</p>
+            <div class="math-line">\begin{aligned}J\hat u &amp;= JDEu\\ &amp;\approx H^\top Eu\\ &amp;=H^\top(HH^\top)^{-1}HJu.\end{aligned}</div>
+            <p>The middle operation is the orthogonal projector onto the row space of <i>H</i>, even when the individual ICA directions are nonorthogonal.</p>
+            <div class="math-line">\Pi_H=H^\top(HH^\top)^{-1}H</div>
+            <div class="math-line result">JDEu\approx\Pi_H Ju</div>
+            <p>If the unit subspace captures most of <span class="math-inline">Ju</span> and the decoder realizes the unit effects accurately, then <span class="math-inline">JDEu\approx Ju</span>. This can hold even when <span class="math-inline">DEu</span> is far from <i>u</i> in parameter space.</p>
+            <p><strong>When is the projection exact?</strong> With first-order footprints computed by Jacobian–vector products, <span class="math-inline">F^\top=JU</span>. If the linear combination <span class="math-inline">H^\top=F^\top C</span> is also exact, then <span class="math-inline">JD=H^\top</span> on the fit probes. Finite training steps introduce approximation error. Agreement on new probes also needs an empirical check.</p>
+            <p>For the explorer’s frozen dictionary, our first-order check on 16 updates from three problems gave a pooled relative error of 0.265 at natural gradient magnitudes across all probes. On 1,696 probes outside both the fit and observation sets, it was 0.396.</p>
+          </details>
+          <details class="note derivation" id="derive-edit">
+            <summary><span>05</span> Scaling one unit while preserving the residual</summary>
+            <p>Let <span class="math-inline">a=Eu</span> and define the residual as <span class="math-inline">r=u-DEu</span>. This gives an exact identity for the original update.</p>
+            <div class="math-line">u=Da+r=\sum_{j=1}^{K}a_jd_j+r</div>
+            <p>Keep <i>r</i> and all terms except the one for unit <i>k</i> fixed. Multiply that term by <i>λ</i>.</p>
+            <div class="math-line">u'=\sum_{j\ne k}a_jd_j+\lambda a_kd_k+r</div>
+            <div class="math-line result">u'=u+(\lambda-1)a_kd_k</div>
+            <p>The resulting change in footprint space follows by applying the same Jacobian.</p>
+            <div class="math-line">\begin{aligned}Ju'&amp;=Ju+(\lambda-1)a_kJd_k\\&amp;\approx Ju+(\lambda-1)a_kh_k.\end{aligned}</div>
+            <p>The edit preserves the other terms in this expansion exactly. Reading the edited update back through the encoder may give slightly different coefficients when <span class="math-inline">ED\ne I_K</span>. A single unit can also influence many predictions.</p>
+          </details>
+          <p>We’ll test the two steps separately. First, can the decoder reproduce the effects of updates from unfamiliar domains? Then, what happens when we change one unit during training?</p>
+          <h3 id="dictionary">How well does the encoder–decoder reconstruct a learning footprint?</h3>
+          <p>Suppose we build an encoder–decoder entirely from math solutions. Can it reproduce the changes in prediction caused by training on a new solution? What if the training token comes from Python code?</p>
+          <p>We built eight encoder–decoders for Qwen Math, each from 400 training tokens. Seven specialized in one domain each. The eighth, <strong>Mixed</strong>, drew roughly equal numbers from all seven. We built each one twice. <strong>Total</strong> learns directions from the full footprint, including the readout. <strong>Representation</strong> uses only the changes that pass through the model’s hidden representation.</p>
+          <p>For each new token, we encoded its update and decoded the result back into parameter space. We then compared the reconstructed update’s predicted effects with the changes we measured after a real SGD step on the original token. The second dropdown lets you switch to a first-order estimate of those changes.</p>
           <figure class="panel" id="fig8">
             <div class="viz"></div>
-            <figcaption><a href="#fig8">Figure 8</a> <strong>Reconstructing updates from new domains.</strong> Rows give the dictionary’s training data. Columns give the source of the update being reconstructed. All outcomes are measured on the same 10,384 held-out math probes. The default uses 100 unseen sources per domain. <a href="./article/reconstruction.json">Data</a></figcaption>
+            <figcaption><a href="#fig8">Figure 8</a> <strong>Reconstructing learning footprints across domains.</strong> Rows show where the encoder–decoder was fit. Columns show where the new training token came from. All scores use 10,384 held-out math probes. Select a cell to compare both constructions on the same target. <a href="./article/reconstruction.json">Data</a></figcaption>
           </figure>
-          <p>A score of 100% would mean perfect reconstruction. A score of 0% would be as good as predicting no change at all. Read down the code column. A dictionary made from ordinary pretraining text captures 35% of the effect energy. The mixed dictionary captures 71%, and the code specialist reaches 83%. Every column has its best score on the diagonal in the first-order test. The mixed library has the highest average there. In the smaller sample with measured SGD steps it’s effectively tied with the grade-school reference library.</p>
+          <p><strong>Training examples from the same domain usually work best.</strong> Start with Total and the finite SGD target. The diagonal wins in six of seven columns. For written GSM8K solutions the score reaches <strong>98.96%</strong>. The four math domains also transfer well to one another. An encoder–decoder built on competition math answers even beats the local specialist on model-generated GSM8K solutions, 84.19% to 78.44%.</p>
+          <p><strong>Pretraining text stands out in the representation component.</strong> Switch to Representation. Here the diagonal wins in all seven columns, reaching 99.18% on written GSM8K solutions. Among the seven specialists, <strong>Pretrain</strong> has the weakest average transfer in both directions. The other six specialists recover only 50.37% on pretraining text on average. In the reverse direction, a pretraining-text encoder–decoder recovers just 30.29% on code. With the readout included, code has the weakest average transfer. Whether the model learns from pretraining text through a distinct mechanism remains a question for future work.</p>
+          <p><strong>The first-order approximation holds up at this step size.</strong> On the 509 tokens with both measurements, replacing the first-order target with the actual SGD footprint changes the reconstruction scores by just 0.07 percentage points on average for Total and 0.10 for Representation, using absolute differences. We also compared the original first-order footprints directly with the measured ones, before encoding. They captured 99.95% of the full effect energy and 99.92% of the representation effect energy. This supports the local linear approximation used in our derivation.</p>
+          <p><strong>Which version should we use?</strong> To compare the two fairly, we scored both decoded updates against the same full footprint measured after SGD. Total wins all 56 comparisons, averaging <strong>78.93%</strong> across cells versus <strong>63.23%</strong> for Representation. We’ll use Total for full-footprint reconstruction going forward. When the target is the representation component alone, the ranking reverses in 53 of 56 cells. The intervention below tests the specific representation-based units we interpreted in Figure 5.</p>
           <details class="note"><summary>What does a cell measure?</summary>
-            <p>The score is 1 − ‖predicted − measured‖² / ‖measured‖², summed over source positions and probes before taking the ratio. Zero is the score of predicting no change. We leave the rows uncentered. Each dictionary has rank 256 and uses 32,770 fit probes. Inverting the ICA coordinate change in the decoder cancels the rotation when we keep every direction. This figure tests the dictionary as a whole.</p>
-            <p>The default target is a first-order response at natural SGD magnitude. The second view compares the same first-order reconstruction with actual finite SGD measurements available for 509 of the 700 test sources. The number of examples changes with the view. Intervals resample source problems, keeping their tokens together.</p>
+            <p>The score is 1 − ‖predicted − measured‖² / ‖measured‖², summed over source positions and probes before taking the ratio. A perfect reconstruction scores 100%. Predicting no change scores 0%. We leave the test footprints uncentered. Each encoder–decoder has rank 256 and uses 32,770 fit probes. An invertible change of coordinates such as ICA cancels between the encoder and decoder when we retain all 256 directions.</p>
+            <p>The heatmap uses the selected component for both fitting and scoring. The table beneath it holds the scoring target fixed and varies which component we used to build the encoder–decoder. Both rows use the same test tokens and probes. The overall mean gives equal weight to each of the 56 cells, including the Mixed row.</p>
+            <p>The reconstructed effect is always a first-order estimate. Finite SGD compares it with the measured effect of the original SGD update at a learning rate of 6.950458 × 10<sup>−6</sup>. It covers the 509 test positions shared with the finite-step archive. First-order uses the local derivative along the original update for all 700 positions, 100 per domain. The paired line restricts both targets to the common positions. Intervals use 1,000 bootstrap samples of source problems, keeping each problem’s tokens together.</p>
           </details>
-        </section>
 
-        <section id="intervene">
-          <p class="part">05 &nbsp; / &nbsp; Intervention</p>
-          <h2>Turn up the space</h2>
-          <p>Here is a prediction we can test. If Unit 004 really helps teach numeric spacing, adding an extra copy of its contribution during training should make the model more willing to type a space after <code>length = 18 +</code>. Subtracting it should push in the other direction.</p>
-          <p>We start four copies of Qwen from the same weights. We show each copy two answers at a time, a pair called a <strong>batch</strong>. All four read the same twenty batches in the same order. The first learns normally. The second gets an extra copy of the unit’s contribution. The third has one copy subtracted. The fourth gets a correction in a random direction perpendicular to the unit. We give it the same intended length as the extra copy before the computer rounds the new weights.</p>
+          <h3 id="intervene">Steering the training process</h3>
+          <p>We test whether adjusting the activation strength of a single learning unit can change what a model learns during training.</p>
+          <p>We train Qwen2.5-Math-1.5B for 20 SGD steps. At each step, we use the unit’s activation on the current batch to modify the parameter update.</p>
           <div class="formula"><span>edited update = ordinary update</span><span>+ (<em>multiplier</em> − 1) × activation × decoder direction</span></div>
-          <aside class="margin">A multiplier of 1 leaves the update alone. Use 2 to add a copy and 0 to subtract one. Every branch recomputes its gradient at its own current weights.</aside>
-          <p>For each unit, we selected batches that activated it positively at the starting checkpoint. This gives the intervention something to work with. At each step, we ask every copy to score the same unfinished sentences. Press play to see the training paths unfold.</p>
           <figure class="panel" id="fig9">
             <div class="viz"></div>
-            <figcaption><a href="#fig9">Figure 9</a> <strong>Editing a learning unit during 20 steps of SGD.</strong> Each batch uses all recorded tokens from two answers. Four of the Unit 006 samples reached the 512-token limit. Both encoder and decoder stay fixed at the base checkpoint. The four settings for Unit 004 use the same batches at different learning rates. The default shows the original rate, about seven millionths. <a href="./article/training.json">Data</a></figcaption>
+            <figcaption><a href="#fig9">Figure 9</a> <strong>Editing a learning unit during 20 steps of SGD.</strong> For each unit, four runs start from the same weights and see the same batches in the same order. The multiplier is 1 for Ordinary, 2 for Amplify and 0 for Subtract. Random matches the size of the Amplify correction but applies it along a direction perpendicular to the unit’s decoder. The encoder and decoder stay fixed throughout. <a href="./article/training.json">Data</a></figcaption>
           </figure>
-          <p>The paths separate in the predicted order. The random correction stays much closer to ordinary training. The <strong>learning rate</strong> sets the size of each step along the gradient. Turn it up to see the effect grow. At 100×, adding the unit raises the mean probability of a standalone space by <strong>0.885 percentage points</strong> over ordinary training at that same rate, across 48 numeric prefixes.</p>
+          <p>Amplifying Unit 004 strengthens the model’s preference for spaces before numbers. Subtracting it weakens that preference relative to ordinary training. The random control stays close to ordinary training. Turn up the <strong>learning rate</strong> to see the effect grow. At 100×, amplifying Unit 004 raises the mean probability of a standalone space by <strong>0.885 percentage points</strong> over ordinary training at that same rate, across 48 numeric prefixes.</p>
           <p>At step 20, though, the edit never changes whether a space is the single most likely token on those 48 prefixes. Probabilities let us see a change that reading the output alone would miss.</p>
-          <h3>Is it about numbers, or just spaces?</h3>
+          <h3 id="specificity">Is it about numbers, or just spaces?</h3>
           <p>Try finishing these two sentences.</p>
           <div class="prompt-pair">
             <code>The length of the ribbon, expressed in meters, is<mark>␣</mark></code>
@@ -321,33 +566,48 @@
           <p>Switch to Unit 006. Its examples suggested that it helps start Python comments. Amplifying it does favor <code>#</code> over immediately writing code. But it also favors <code>#</code> at the start of a hashtag. That extra test changes how we would name the unit. Part of what looked like a lesson about commenting travels with the symbol itself.</p>
           <details class="note">
             <summary>How the control and evaluation work</summary>
-            <p>The 004 run used 14 batches pairing GSM8K references with code and six pairing two GSM8K references. The 006 run paired GSM8K rollouts with code. We screened complete batch gradients at the base checkpoint. The two units have different batches, so compare arms within each unit. The random direction is a frozen combination of decoders 009–016, orthogonalized against the selected decoder and scaled at each step to the intended amplification norm before rounding to 32-bit weights. Subtraction removes one estimated contribution. Reading the resulting update back through the encoder need not give exactly zero.</p>
+            <p>For each unit, we selected batches that activated it positively at the base checkpoint. Each batch uses all recorded tokens from two answers. Four Unit 006 samples reached the 512-token limit. Each run recomputes its gradient at its current weights. After each step, we score the same test prefixes. The four learning rates for Unit 004 use the same batches.</p>
+            <p>The 004 run used 14 batches pairing GSM8K references with code and six pairing two GSM8K references. The 006 run paired GSM8K rollouts with code. The two units have different batches, so compare arms within each unit. The random direction is a frozen combination of decoders 009–016, orthogonalized against the selected decoder and scaled at each step to the intended amplification norm before rounding to 32-bit weights. Subtraction removes one estimated contribution. Reading the resulting update back through the encoder need not give exactly zero.</p>
             <p>Scores in the plots are in thousandths of a nat. For the comment tests, we measure the log probability of one candidate minus the log probability of its specified alternative. A positive difference from the normal arm can mean a smaller decrease. For math Python comments, for instance, ordinary SGD lowered the score by 0.199 thousandths of a nat. Amplification limited the drop to 0.027.</p>
           </details>
         </section>
+        <section id="related-work">
+          <h2>Related work</h2>
 
+          <h3 id="development">How do capabilities develop during training?</h3>
+          <p>A smooth loss curve can hide sharp changes in individual predictions. <a href="https://aclanthology.org/2024.tacl-1.74/" title="Characterizing Learning Curves During Language Model Pre-Training: Learning, Forgetting, and Stability">Chang, Tu and Bergen</a> tracked a million unseen tokens across five pretraining runs. The probability of a given token often rose or fell abruptly at similar points in different runs. <a href="https://proceedings.neurips.cc/paper_files/paper/2025/hash/9432b29b0e25991aa28aff8c7bbe281c-Abstract-Conference.html" title="Language Model Behavioral Phases are Consistent Across Architecture, Training Data, and Scale">Michaelov and colleagues</a> found that models with different architectures went through similar phases, picking up progressively longer word sequences. Hoyeon Chang and colleagues showed how <a href="https://proceedings.neurips.cc/paper_files/paper/2024/hash/6fdf57c71bc1f1ee29014b8dc52e723f-Abstract-Conference.html" title="How Do Large Language Models Acquire Factual Knowledge During Pretraining?">factual knowledge accumulates over repeated exposures</a>. On math problems, <a href="https://proceedings.mlr.press/v267/kang25f.html" title="What Do Learning Dynamics Reveal About Generalization in LLM Mathematical Reasoning?">Kang and colleagues</a> found that training accuracy measured before the model starts copying solutions predicts how well it will generalize.</p>
+          <p>Developmental interpretability asks what changes inside the model. The formation of <a href="https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html" title="In-context Learning and Induction Heads">induction heads</a> coincides with a jump in in-context learning. In modular addition, <a href="https://arxiv.org/abs/2301.05217" title="Progress measures for grokking via mechanistic interpretability">Nanda and colleagues</a> traced a circuit taking shape well before test accuracy rose. <a href="https://arxiv.org/abs/2402.02364" title="Loss Landscape Degeneracy Drives Stagewise Development in Transformers">Hoogland and colleagues</a> identified stages of training by tracking the local geometry of the loss landscape.</p>
+          <p>Two studies use sparse crosscoders to follow <a href="https://proceedings.iclr.cc/paper_files/paper/2026/hash/45673dbf3f331fbd911b0689872de396-Abstract-Conference.html" title="Evolution of Concepts in Language Model Pre-Training">interpretable features across checkpoints</a> and determine <a href="https://aclanthology.org/2026.acl-long.60/" title="Crosscoding Through Time: Tracking Emergence &amp; Consolidation Of Linguistic Representations Throughout LLM Pretraining">when linguistic features start to affect performance</a>. Wang and colleagues’ <a href="https://arxiv.org/abs/2611.18933" title="Geometrically Disentangling Concept Learning from the Language Modeling Loss">Concept Energy</a> measures when the loss is especially sensitive to directions associated with a specified concept.</p>
+          <p><strong>We focus on the update that produces a change.</strong> Crosscoders decompose hidden activations. We decompose the changes in predictions that one training token causes across many contexts. For example, we discovered the preference for spaces before numbers by inspecting a recurring pattern of prediction changes. We could then design a test for it.</p>
+
+          <h3 id="interactions">How does one update affect other predictions?</h3>
+          <p><a href="https://proceedings.mlr.press/v202/malladi23a.html" title="A Kernel-Based View of Language Model Fine-Tuning">Malladi and colleagues</a> studied when a neural tangent kernel can describe language model fine-tuning. <a href="https://arxiv.org/abs/2407.10490" title="Learning Dynamics of LLM Finetuning">Ren and Sutherland</a> traced how individual updates change other responses during instruction and preference tuning. <a href="https://arxiv.org/abs/2601.04670" title="Learning Dynamics in RL Post-Training for Language Models">Tomihari</a> extended this analysis to reinforcement learning to explain why generations can become less diverse. During pretraining, <a href="https://aclanthology.org/2025.acl-long.1366/" title="Training Dynamics Underlying Language Model Scaling Laws: Loss Deceleration and Zero-Sum Learning">Mircea and colleagues</a> linked a slowdown in learning to opposing gradients that lower the loss on some examples while raising it on others.</p>
+          <p>Training data attribution asks which examples contributed to a given prediction. <a href="https://proceedings.neurips.cc/paper/2020/hash/e6385d39ec9394f2f3a354d9d2b88eec-Abstract.html" title="Estimating Training Data Influence by Tracing Gradient Descent">TracIn</a> estimates influence from gradient inner products at saved checkpoints. <a href="https://arxiv.org/abs/2308.03296" title="Studying Large Language Model Generalization with Influence Functions">Grosse and colleagues</a> scaled influence functions to large language models. <a href="https://arxiv.org/abs/2411.12580" title="Procedural Knowledge in Pretraining Drives Reasoning in Large Language Models">Ruis and colleagues</a> used them to show that the same pretraining documents often influence answers to several math problems that share a solution procedure.</p>
+          <p>In their 2026 preprint <a href="https://arxiv.org/abs/2609.33620" title="Learning Dynamics of Continual Learning: A Unified View of Data Attribution, Forgetting, and Plasticity Loss"><em>Learning Dynamics of Continual Learning</em></a>, Ren and colleagues separate the contributions of the readout and backbone to a token pair’s interaction at first order. They use this split to study data selection, forgetting and the model’s ability to keep learning. Our <a href="#general">representation–readout decomposition</a> shares that distinction. We measure both contributions after a finite step by evaluating the updated readout on the old hidden representation and then on the new one.</p>
+          <p><strong>We follow one source token across an entire row of predictions.</strong> Our <a href="#blanks">footprint prediction experiment</a> asks whether a mixture of reference rows fitted on a subset of probes can predict the changes at thousands of other positions.</p>
+
+          <h3 id="shared-effects">Which learning effects recur across updates?</h3>
+          <p><a href="https://proceedings.neurips.cc/paper_files/paper/2025/hash/06872e1e6d11baf2ae27285c50132f4f-Abstract-Conference.html" title="Demystifying Language Model Forgetting with Low-rank Example Associations">Jin and Ren</a> found that forgetting follows a low-rank pattern. Each row of their matrix recorded how fine-tuning on one task affected performance on previously seen examples. For OLMo-1B and OLMo-7B, a rank-three approximation explained over 69% of the variance across 85 tasks and 140,000 examples. They used matrix completion to predict which examples the model would forget and gave those examples more weight during replay.</p>
+          <p>We look for this structure at the scale of a single update. Each row represents one training token, and each entry records the signed change in log-odds for a probe token in context. A single row can contain several recurring patterns. Can we change the strength of one of them during training?</p></p>
+          <p>Training gradients also reveal structure shared across examples. <a href="https://arxiv.org/abs/2512.06678" title="GradientSpace: Unsupervised Data Clustering for Improved Instruction Tuning">GradientSpace</a> clusters instruction examples by their LoRA gradients to identify skills. In <a href="https://arxiv.org/abs/2603.14665" title="Gradient Atoms: Unsupervised Discovery, Attribution and Steering of Model Behaviors via Sparse Decomposition of Training Gradients">Gradient Atoms</a>, Rosser learns a sparse dictionary from per-document gradients preconditioned with EKFAC. The resulting atoms capture behaviors such as answering yes-or-no questions. Adding or subtracting an atom’s direction directly in weight space can steer generation.</p>
+          <p><strong>We discover units from the predictions that change together.</strong> Each unit links the training texts that activate it to the predictions it tends to affect. We map that pattern back to a parameter direction and scale it by the unit’s activation in the current update. In <a href="#fig9">Figure 9</a>, the direction for Unit 004 stays fixed. The more strongly a batch activates the unit, the larger the correction. If the activation is zero, we leave the update untouched. This lets us strengthen or suppress one recurring contribution as the model learns.</p>
+        </section>
         <section id="limits">
-          <p class="part">06 &nbsp; / &nbsp; Outlook</p>
-          <h2>What we learned from one space</h2>
-          <p>We began with two almost identical gaps in an equation. One update nudged them in opposite directions. By following similar changes across thousands of other predictions, we found a recurring preference for spaces before numbers. We could read its strength from an update, change that strength, and watch the preference develop along a different path.</p>
-          <p>There are three different kinds of evidence here. Predicting hidden effects tells us that updates share structure. Finding similar directions in separate fits tells us some of that structure recurs. Changing a training run tests whether a particular direction can influence the behavior we named.</p>
-          <p>So far, we have intervened on two units, over short runs with selected batches and next-token tests. How long does a unit keep its meaning? Could we find one that changes <em>how</em> the model solves a problem, and design a test that rules out a change in how it formats the solution?</p>
-          <p>Here’s one place to start. Open Unit 043 and look at the words it suppresses. If the model says “calculate” less often, what evidence would convince you that it does less calculation?</p>
-          <a class="explore-end" href="./explorer.html#axes/043"><div><small>Explore all 256 learning units</small><span>Start with Unit 043</span></div><span aria-hidden="true">↗</span></a>
+          <h2>Limitations</h2>
+          <p>We studied learning footprints one source token at a time. In training, many tokens contribute to a single batch update. We have yet to study how individual footprints combine in a batch or how the relationships between tokens’ footprints evolve during training. For example, two tokens might reinforce each other early in training and pull in opposite directions later.</p>
+          <p>Our interventions lasted at most 20 steps and targeted behaviors we could check automatically, such as whether a space became more likely before a number. We have yet to test these interventions over longer training runs or on more complex goals, such as teaching a model to choose a better strategy for solving a problem.</p>
         </section>
         <section id="notes">
           <h2>Methods &amp; data</h2>
           <p>Each figure links to the data it uses. The <a href="./article/data.html">figure guide</a> lists the panels, units, sample counts and export procedure. The <a href="./explorer.html#method">explorer’s guide</a> describes the two token collections and how to interpret a confidence label.</p>
           <details class="note"><summary>Which experiments share a measurement?</summary>
-            <p>The opening, prediction panels and rank comparison use a measured SGD step on cross-entropy followed by a change in gold log-odds. The 100,000-target extension is a separate equal-length cross-entropy control. The 256-unit dictionary was discovered with equal-length representation log-odds. The seven-domain encoder and decoder scan uses first-order responses. The training curves use actual successive SGD steps.</p>
+            <p>The opening compares greedy continuations and next-token probabilities after a single SGD step. The prediction panels and PCA variance curve use a measured SGD step on cross-entropy followed by a change in gold log-odds. The 100,000-target extension is a separate equal-length cross-entropy control. The 256-unit dictionary was discovered with equal-length representation log-odds. The seven-domain encoder and decoder scan uses first-order responses. The training curves use actual successive SGD steps.</p>
             <p>We reset parameters between single-token measurements. A sum of responses to individual updates is exact in the linear approximation. Finite steps can interact, and optimizer state can change the update. The experiments here do not establish the same behavior for AdamW or for long training runs.</p>
           </details>
           <details class="note"><summary>Which texts and models did we use?</summary>
             <p>GSM8K and harder math each appear twice, once as model samples and once as written reference solutions. Harder problems draw on MATH, AIME and Olympiad material, with different questions for the two sources. Alpaca supplies instructions, WikiText-2 supplies prose and MBPP supplies code. “Gold” means the recorded continuation, including sampled text that may contain mistakes.</p>
             <p>The main model is Qwen2.5-Math-1.5B Base. The matched-span comparison includes OLMo 2 1B, Gemma 2 2B IT and OLMo 3 7B. Only OLMo 3 has multiple checkpoints in the matched training-stage analysis. Each uses the same plain-text inputs without an added chat template. Shared spans allow different token counts per tokenizer.</p>
           </details>
-          <h3>Further reading</h3>
-          <p>For the step-by-step view of how one example affects another, see Ren and Sutherland’s <a href="https://arxiv.org/abs/2407.10490">Learning Dynamics of LLM Finetuning</a>. Tomihari examines how these effects propagate between samples in <a href="https://arxiv.org/abs/2601.04670">Learning Dynamics in RL Post-Training for Language Models</a>. Ren and colleagues connect learning dynamics to <a href="https://arxiv.org/abs/2609.33620">forgetting in continual learning</a>. Our starting point here is to collect a full row of these interactions and study what recurs across rows.</p>
           <p class="credit">Our approach to interactive exposition draws inspiration from <a href="https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key">Plato’s Key</a> and <a href="https://transformer-circuits.pub/2025/attribution-graphs/biology.html">On the Biology of a Large Language Model</a>.</p>
         </section>
       </div>
