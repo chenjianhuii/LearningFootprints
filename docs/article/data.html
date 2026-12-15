@@ -30,6 +30,11 @@
     <p>In <code>opening.json</code>, each unit has one <code>prefix</code>, a next token <code>target</code>, a random unit ID <code>control</code> and results grouped by learning rate. Each run gives a full greedy continuation in <code>text</code> and the probability <code>p</code> of the target as the first token. Concatenate the prefix and continuation without adding a space. The tokens for “how” and “+” include a leading space. The first probability measures “how” alone, even when the model goes on to say “how many”.</p>
     <p class="files"><a href="opening.json" download>Continuations and probabilities ↓</a></p>
 
+    <h2><a href="../#views">One update, many predictions</a></h2>
+    <p>For the introduction, we reset Qwen2.5-Math-1.5B Base and train only on the final digit in <code>My favorite number is 5</code>. A single FP32 SGD step on next-token cross-entropy uses the base learning rate and the original gradient norm. We evaluate the same prefixes before and after, with no unit edit. The six probe pairs illustrate increases and decreases, including different outcomes at a shared prefix. They were selected for illustration.</p>
+    <p>In <code>footprint.json</code>, each probability is computed over the full vocabulary. Prefixes include their trailing spaces. Each displayed change in percentage points is 100 times the difference between the stored probabilities.</p>
+    <p class="files"><a href="footprint.json" download>Source and probe scores ↓</a></p>
+
     <h2><a href="../#trace">The prediction trace</a></h2>
     <p>The three sources are <a href="../explorer.html#tokens/scan/99570">a space</a>, <a href="../explorer.html#tokens/scan/98139">a digit</a> and <a href="../explorer.html#tokens/scan/99092">a comment marker</a>. These are illustrative selections in the seven-domain Qwen test split. Each received a separate SGD step at the same initial weights. Each row covers 43,154 probe positions in the order of the <a href="../data/probe-index.json">probe index</a>. Multiply each integer in <code>effects</code> by <code>scale</code> to recover its approximate log-odds change.</p>
     <p class="files"><a href="99570.json" download>Space ↓</a> <a href="98139.json" download>Digit ↓</a> <a href="99092.json" download>Comment ↓</a></p>

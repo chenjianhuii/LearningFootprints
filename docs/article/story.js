@@ -1,7 +1,7 @@
 import { film } from './film.js'
 import { walkthrough } from "./geometry.js"
 import { $, $$, esc, signed, span, pct, tabs, load, lines, legend, watchSize, axis } from './shared.js'
-import { comparisons, ranks, directions, repeatability, reconstruction } from './results.js'
+import { comparisons, models, ranks, directions, repeatability, reconstruction } from './results.js'
 import { cases } from './units.js'
 import { training, specificity } from './training.js'
 
@@ -40,6 +40,11 @@ reading()
 // Keep the derivation in readable TeX in the article source. Typeset each
 // disclosure once, when opened, including direct links to an individual step.
 function prepareDerivations() {
+  if (window.katex) {
+    for (const el of $$('#footprint .math-line, #footprint .math-inline')) {
+      katex.render(el.textContent, el, {displayMode: el.classList.contains('math-line')})
+    }
+  }
   for (const step of $$('.derivation')) {
     function typeset() {
       if (!step.open || !window.katex) return
@@ -57,20 +62,36 @@ if (document.readyState === 'loading' || !window.katex) {
   document.addEventListener('DOMContentLoaded', prepareDerivations, {once:true})
 } else prepareDerivations()
 
-function introduceFootprint() {
-  const diagram = $('#views')
+// Keep the finite-step probability changes distinct from the first-order
+// equation above the figure. Normalizing bar lengths only affects display.
+async function footprintView(figure) {
+  const {probes} = await load('footprint')
+  const maximum = Math.max(...probes.map(p => Math.abs(p.after-p.before)))
+  $('tbody', figure).innerHTML = probes.map(({prefix,token,before,after},i) => {
+    const delta = after-before
+    return '<tr class="' + (delta>0?'rise':'fall') + '" style="--delay:' + (1.55+i*.31) +
+      's;--bar:' + 48*Math.abs(delta)/maximum + '%">' +
+      '<td><code>' + esc(prefix) + '<mark>' + span(token) + '</mark></code></td>' +
+      '<td>' + pct(before,2) + '</td><td>' + pct(after,2) + '</td>' +
+      '<td><span class="delta-line"><i aria-hidden="true"></i><b>' + signed(delta*100,2) +
+      ' pp</b></span></td></tr>'
+  }).join('')
+  $('.footprint-demo',figure).hidden = false
   const enter = new IntersectionObserver(([entry]) => {
-    if (!entry.isIntersecting) return
+    if (entry.intersectionRatio < .35) return
     enter.disconnect()
-    diagram.classList.add('playing')
-  }, {threshold: .25})
-  enter.observe(diagram)
+    figure.classList.add('playing')
+  }, {threshold:.35})
+  enter.observe(figure)
   $('#replay-views').onclick = () => {
-    diagram.classList.remove('playing')
-    void diagram.offsetWidth
-    diagram.classList.add('playing')
+    enter.disconnect()
+    figure.classList.remove('playing')
+    void figure.offsetWidth
+    figure.classList.add('playing')
   }
+}
 
+function introduceFootprint() {
   const basis = $('.basis'), note = $('#basis-note')
   function explain(show) {
     note.hidden = !show
@@ -248,7 +269,11 @@ async function trace() {
 }
 
 const figures = Object.entries({
-  opening, trace, walkthrough, film, fig1:comparisons, fig4:ranks, directions, fig5:repeatability,
+  opening, views:footprintView,
+  'finding-predictable': async box => models(box, await load('comparison')),
+  'finding-interpretable': cases,
+  'finding-steerable': training,
+  trace, walkthrough, film, fig1:comparisons, fig4:ranks, directions, fig5:repeatability,
   fig7:cases, fig8:reconstruction, fig9:training, fig10:specificity
 }).map(([id,render]) => {
   const el = document.getElementById(id)

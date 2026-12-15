@@ -69,6 +69,9 @@ def check_recipes(request, base):
 
 def check_opening(page, data):
     loc = page.locator
+    expect(loc("#opening-title")).to_have_text("Steering learning with a single interpretable unit")
+    expect(loc("#opening-title em")).to_have_text("a single interpretable unit")
+    expect(loc("#opening + details")).to_have_count(0)
     expect(loc("#edited-title")).to_have_text("Unit 199")
     expect(loc("#opening .edited mark")).to_have_text("how many")
     expect(loc("#digits")).to_be_hidden()
@@ -126,8 +129,40 @@ def article(page, base):
     check_layout(page)
     check_opening(page, page.request.get(base + "article/opening.json").json())
 
-    expect(loc("#views svg")).to_have_count(2)
-    expect(loc(".findings li")).to_have_count(3)
+    expect(loc("#training-modes svg[role=img]")).to_have_count(3)
+    expect(loc(".mode-lanes mark")).to_have_text(["5", "5", "5"])
+    expect(loc("#footprint .math-line .katex")).to_have_count(5)
+    expect(loc("#footprint > details")).to_have_count(0)
+    expect(loc("#views svg[role=img]")).to_have_count(2)
+    probes = page.request.get(base + "article/footprint.json").json()["probes"]
+    expect(loc("#views tbody tr")).to_have_count(6)
+    for row, probe in zip(loc("#views tbody tr").all(), probes, strict=True):
+        before, after = probe["before"], probe["after"]
+        assert row.locator("code").text_content() == probe["prefix"] + probe["token"]
+        assert row.locator("td").all_text_contents()[1:] == [
+            f"{before:.2%}",
+            f"{after:.2%}",
+            f"{(after - before) * 100:+.2f} pp".replace("-", "−"),
+        ]
+    expect(loc("#summary")).to_have_text("Key Findings")
+    expect(loc(".findings > li > h4")).to_have_text(
+        [f"Learning footprints are {name}" for name in ("predictable", "interpretable", "steerable")]
+    )
+    expect(loc(".findings > li > figure:last-child")).to_have_count(3)
+    assert "Figure " not in loc(".findings").inner_text()
+    expect(loc("#finding-predictable td button")).to_have_count(32)
+    loc("#finding-predictable select").select_option(label="Code")
+    assert loc("#fig1 select").evaluate("e => e.selectedIndex") == 0
+    loc("#finding-interpretable select").select_option(label="006")
+    loc("#finding-interpretable summary").click()
+    expect(loc("#finding-interpretable .label-box a")).to_contain_text("Unit 006")
+    expect(loc("#fig7 .label-box")).not_to_have_attribute("open", "")
+    loc("#finding-steerable .rates select").select_option(label="100×")
+    expect(loc("#finding-steerable .annotation")).to_contain_text("+79.072")
+    assert loc("#fig9 .rates select").evaluate("e => e.selectedIndex") == 0
+    loc("#finding-steerable input").press("Home")
+    expect(loc("#finding-steerable output")).to_have_text("Step 0")
+    expect(loc("#fig9 output")).to_have_text("Step 20")
     expect(loc(".unit-link")).to_have_attribute("href", "./explorer.html")
     if page.viewport_size["width"] > 1120:
         loc(".basis").hover()

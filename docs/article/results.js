@@ -10,7 +10,7 @@ const matrixBase = '<div class="tools"><div class="part-pick"></div><div class="
   '<div class="row"><div class="extra"></div><div class="scale-key"></div></div>' +
   '<div class="grid"></div><div class="annotation" aria-live="polite"></div>'
 
-function models(box, data) {
+export function models(box, data) {
   const names = ['Qwen Math', 'OLMo 2', 'Gemma 2 IT', 'OLMo 3 Base']
   const sources = [...domainNames, 'All sources']
   const probeNames = ['All targets', 'Math', 'Code', 'Pretrain', 'Instruction']

@@ -1,0 +1,53 @@
+{
+  "model": "Qwen/Qwen2.5-Math-1.5B",
+  "revision": "4a83ca6e4526a4f2da3aa259ec36c259f66b2ab2",
+  "rate": 6.95045799804084e-06,
+  "source": [
+    "My favorite number is ",
+    "5"
+  ],
+  "probes": [
+    {
+      "prefix": "I picked ",
+      "token": "5",
+      "token_id": 20,
+      "before": 0.2679365619418262,
+      "after": 0.2724003143475181
+    },
+    {
+      "prefix": "I picked ",
+      "token": "1",
+      "token_id": 16,
+      "before": 0.23646491225877078,
+      "after": 0.2348474883564621
+    },
+    {
+      "prefix": "2 + 3 = ",
+      "token": "5",
+      "token_id": 20,
+      "before": 0.3735227666907812,
+      "after": 0.37685184474352035
+    },
+    {
+      "prefix": "2 + 2 = ",
+      "token": "5",
+      "token_id": 20,
+      "before": 0.07028838476112692,
+      "after": 0.07120176485676197
+    },
+    {
+      "prefix": "I rolled a ",
+      "token": "6",
+      "token_id": 21,
+      "before": 0.6659738525133592,
+      "after": 0.6653650884366394
+    },
+    {
+      "prefix": "The bus number is ",
+      "token": "5",
+      "token_id": 20,
+      "before": 0.18157308711392958,
+      "after": 0.18413265059771963
+    }
+  ]
+}
