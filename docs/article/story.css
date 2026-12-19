@@ -52,10 +52,18 @@ summary::marker{color:var(--green)}
 .title{padding:clamp(48px,4.7vw,78px) 14px 36px;text-align:center}
 .over,.part,.kicker{font:550 12px/1.4 var(--sans);letter-spacing:.135em;text-transform:uppercase;color:var(--muted)}
 .title .over span{padding-inline:.7em}
-h1,h2,h3{font-family:var(--display);font-weight:400;line-height:1.07;letter-spacing:-.022em;text-wrap:balance}
+h1,h2,h3,.title .deck{font-family:var(--display);font-weight:400;line-height:1.07;letter-spacing:-.022em;text-wrap:balance}
 h1{font-size:clamp(58px,5.8vw,94px);margin:.18em auto .2em}
-h1 em{color:var(--rust);white-space:nowrap}
-.deck{color:#52594f;font-size:clamp(19px,1.65vw,25px);line-height:1.44;text-wrap:balance}
+.title h1{font-size:min(60px,100vw / 24);line-height:1.07;max-width:none;margin:clamp(13px,1.25vw,20px) auto 0}
+.title .deck{font-size:min(72px,5vw);margin:clamp(5px,.6vw,10px) auto 0}
+.title .deck em{color:var(--rust);white-space:nowrap}
+@media(max-width:740px){
+  .title h1,.title .deck{line-height:1.04}
+  .title h1{font-size:min(50.4px,7.84314vw)}
+  .title .deck{font-size:min(60.48px,9.41176vw);margin-top:14px}
+  .title h1 span,.title .deck em:last-child{display:block}
+  .title .byline{margin-top:22px}
+}
 .rise,.fall{position:relative}
 code{font:.84em var(--mono);background:#efefe9;border-radius:4px;padding:.06em .24em}
 mark{font-weight:600;background:var(--shade,var(--warm));color:var(--accent,var(--rust));border-radius:3px;padding:.04em .16em}
@@ -252,7 +260,7 @@ footer{border-top:1px solid var(--line);margin-top:70px;min-height:94px}
   .mast-inner{min-height:57px;font-size:13px}.mast .go span{margin-left:2px}
   #contents{position:static}.menu{right:12px;top:51px}
   .title .over,.over,.part{font-size:11px}
-  h1{font-size:clamp(41px,8.6vw,59px)}.deck{font-size:18px}
+  h1{font-size:clamp(41px,8.6vw,59px)}
   .text{font-size:17.5px}
   .text h2{font-size:41px}.text h3{font-size:34px}
   .panel,#film{margin:1.8rem 0}
@@ -360,7 +368,7 @@ button:disabled{cursor:default;color:var(--muted);border-color:var(--line)}
 
 /* Article header and introduction */
 .byline,.affiliation,.correspondence{font:14px/1.45 var(--sans)}
-.byline{display:flex;justify-content:center;flex-wrap:wrap;gap:8px 34px;margin:20px auto 10px}
+.byline{display:flex;justify-content:center;flex-wrap:wrap;gap:8px 34px;margin:25px auto 10px}
 .byline a{font-size:16px;font-weight:650;text-decoration:none}
 .byline sup{line-height:0}
 .byline span,.correspondence{display:block;font-size:12px;color:var(--muted)}
