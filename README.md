@@ -146,7 +146,7 @@ This is an example entry only, not an assignment to a known paper unit; supply a
 | Joint updates, first-order vs. finite (App. H) | `learning-footprints reproduce table2` |
 | Learning-rate, signed and specificity controls (App. I) | `learning-footprints reproduce fig6` |
 
-See [Reproduction notes](docs/REPRODUCTION.md) for the experimental protocols, known differences from the original runs, resource estimates and output locations.
+See [Reproduction notes](reproduction/REPRODUCTION.md) for the experimental protocols, known differences from the original runs, resource estimates and output locations.
 
 ## Running on multiple GPUs
 
@@ -183,7 +183,7 @@ LearningFootprints/
 │   ├── reports.py                  # Plots and interpretation summaries
 │   └── cli.py                     # Experiment entry points
 ├── tests/                         # Numerical and optional tiny-model tests
-└── docs/REPRODUCTION.md            # Protocols and reproduction boundaries
+└── reproduction/REPRODUCTION.md            # Protocols and reproduction boundaries
 ```
 
 ## Extending the framework
