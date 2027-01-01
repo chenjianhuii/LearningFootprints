@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "learning-footprints"
+version = "0.2.0"
+description = "Learning Footprints: token-level training dynamics, learning units, and interventions"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26,<3", "scipy>=1.11,<2", "scikit-learn>=1.5,<2"]
+
+[project.optional-dependencies]
+paper = ["torch>=2.6,<3", "transformers>=4.57,<5", "huggingface-hub>=0.34,<2", "datasets>=3.0,<5", "pyarrow>=15", "matplotlib>=3.8", "accelerate>=1.8"]
+test = ["pytest>=8"]
+[project.scripts]
+learning-footprints = "learning_footprints.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["learning_footprints*"]

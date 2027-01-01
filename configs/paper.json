@@ -1,0 +1,221 @@
+{
+  "output": "runs/paper",
+  "seed": 20261214,
+  "device": "cuda:0",
+  "offline": false,
+  "model_sharded": false,
+  "gradient_checkpointing": false,
+  "models": {
+    "qwen_math": {
+      "repository": "Qwen/Qwen2.5-Math-1.5B",
+      "revision": "4a83ca6e4526a4f2da3aa259ec36c259f66b2ab2"
+    },
+    "olmo2": {
+      "repository": "allenai/OLMo-2-0425-1B"
+    },
+    "gemma2_it": {
+      "repository": "google/gemma-2-2b-it"
+    },
+    "olmo3_00000": {
+      "repository": "allenai/Olmo-3-1025-7B",
+      "revision": "stage3-step11921",
+      "requires_revision_or_path": true
+    },
+    "olmo3_01000": {
+      "repository": "allenai/Olmo-3-7B-Think-SFT",
+      "requires_revision_or_path": true
+    },
+    "olmo3_30000": {
+      "repository": "allenai/Olmo-3-7B-Think-SFT",
+      "requires_revision_or_path": true
+    },
+    "olmo3_45000": {
+      "repository": "allenai/Olmo-3-7B-Think-SFT",
+      "requires_revision_or_path": true
+    },
+    "qwen3_4b": {
+      "repository": "Qwen/Qwen3-4B"
+    },
+    "llama31_8b_it": {
+      "repository": "meta-llama/Llama-3.1-8B-Instruct",
+      "revision": "0e9e39f249a16976918f6564b8830bc894c89659"
+    }
+  },
+  "sgd_lr": 6.95045799804084e-06,
+  "radius": 0.022184060549037637,
+  "generation_batch_size": 16,
+  "data": {
+    "seed": 20261214,
+    "pool_per_domain": 700,
+    "math_problems": 24,
+    "math_rollouts_per_problem": 8,
+    "math_probe_problems": 240,
+    "rollout_seed": 20261205,
+    "math_seed": 12542026,
+    "aime_split": "train"
+  },
+  "aligned": {
+    "models": [
+      "qwen_math",
+      "olmo2",
+      "gemma2_it",
+      "olmo3_00000",
+      "llama31_8b_it",
+      "qwen3_4b"
+    ],
+    "context_tokens": 448,
+    "source_train_per_domain": 176,
+    "source_test_per_domain": 44,
+    "observed_spans": 7775,
+    "target_spans": 2699
+  },
+  "native": {
+    "context_tokens": 4096,
+    "relative_radius": 1e-05
+  },
+  "math": {
+    "split_seed": 20261208,
+    "observed": 2000,
+    "targets": 39458,
+    "strict_probes": 1696
+  },
+  "domains": {
+    "train_per_domain": 900,
+    "test_per_domain": 100,
+    "fit_sources": 400,
+    "fit_probes": 32770
+  },
+  "scaling": {
+    "models": [
+      "qwen_math",
+      "qwen3_4b"
+    ],
+    "sources": 53260,
+    "fold_sizes": [
+      12180,
+      12918,
+      14873,
+      13289
+    ],
+    "observed": 32770,
+    "targets": 100000,
+    "references": [
+      126,
+      252,
+      504,
+      1008
+    ],
+    "observations": [
+      500,
+      2000,
+      8000,
+      32770
+    ],
+    "target_budgets": [
+      10384,
+      20000,
+      40000,
+      60000,
+      80000,
+      100000
+    ]
+  },
+  "matched": {
+    "models": [
+      "qwen3_4b",
+      "olmo2"
+    ],
+    "source_per_domain": [
+      640,
+      160,
+      200
+    ],
+    "observed": 2000,
+    "targets": 37958
+  },
+  "measurement": {
+    "token_budget": 2048
+  },
+  "axes": {
+    "ranks": [
+      8,
+      16,
+      32,
+      64,
+      128,
+      256
+    ],
+    "references": 1008,
+    "seeds": [
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49
+    ],
+    "methods": [
+      "pca",
+      "ica",
+      "varimax",
+      "sparse"
+    ],
+    "sparse_alpha": 0.05,
+    "sparse_iterations": 300
+  },
+  "adamw": {
+    "warmup_steps": 8,
+    "warmup_learning_rate": 2e-05,
+    "comparison_learning_rate": 6.95045799804084e-06,
+    "weight_decay": 0.01
+  },
+  "training": {
+    "steps": 500,
+    "checkpoint_every": 100,
+    "learning_rate": 2e-05,
+    "batch_size": 8,
+    "microbatch_size": 1,
+    "seed": 20261214
+  },
+  "olmo_stages": {
+    "0": "olmo3_00000",
+    "1000": "olmo3_01000",
+    "30000": "olmo3_30000",
+    "45000": "olmo3_45000"
+  },
+  "interpretation": {
+    "examples_per_sign": 4,
+    "prompt": "Infer a concise functional description of the direction from its signed activating sources and affected probes. Cite supporting and contradictory evidence. Distinguish token preference from context-specific behavior. Report confidence as high, medium, or low, not as accuracy."
+  },
+  "intervention": {
+    "seeds": [
+      20261209,
+      20261210,
+      20261211
+    ],
+    "multipliers": [
+      1,
+      10,
+      30,
+      100
+    ],
+    "random_directions": 3,
+    "random_donor_units": [
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16
+    ],
+    "steps": 20,
+    "responses_per_batch": 2,
+    "prefix_tokens": 64,
+    "response_tokens": 256,
+    "units": null
+  }
+}
